@@ -832,6 +832,10 @@ function psistr(psi::BasisFunction)
     return "[  $(ustr(psi.u[1])) ; $(ustr(psi.u[2])) ; $(ustr(psi.u[3])) ]"
 end
 
+function Base.show(io::IO, ::MIME"text/plain", psi::BasisFunction) 
+    println(io, "[  $(ustr(psi.u[1])) ; $(ustr(psi.u[2])) ; $(ustr(psi.u[3])) ]")
+end
+
 # The logic of the following functions is best understood by comparing the if-else statements
 # on the indices to the math expressions for Ψijkl(x,y,z), which have three components each built
 # from
