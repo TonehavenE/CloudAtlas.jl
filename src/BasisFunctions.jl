@@ -11,6 +11,7 @@
 #const T_ELEMENT = Rational{BigInt}
 #const T_ELEMENT = Rational{Int64}
 
+
 parity(k) = k%2 == 0 ? 1 : -1    # 1 for k even, -1 for k odd
 square(x) = x*x
 
@@ -76,6 +77,8 @@ function (f::FourierMode)(x::Real)
 end
 
 compatible(ej::FourierMode, ek::FourierMode) = ej.wavenumber == ek.wavenumber
+
+similar(ej::FourierMode, ek::FourierMode) = ej.wavenumber == ek.wavenumber && ej.waveindex == ek.waveindex
 
 *(c::Real, ej::FourierMode) = FourierMode(c*ej.coeff, ej.waveindex, ej.wavenumber)
 
@@ -223,8 +226,8 @@ struct BasisComponent{T<:Real}
     coeff::T
     ejx::FourierMode{T}    # represents cos(ajx), 1, or sin(ajx)
     ekz::FourierMode{T}    # represents cos(glz), 1, or sin(glz)
-    p::Polynomial{T, :y}  # polynomial p(y) for wall-normal variation (rational coeffs)
-    pparity::Int64      # parity of polynomial P(y): p==1 even, p==-1 odd, p==0 neither
+    p::Polynomial{T, :y}   # polynomial p(y) for wall-normal variation (rational coeffs)
+    pparity::Int64         # parity of polynomial P(y): p==1 even, p==-1 odd, p==0 neither
     function BasisComponent(
         coeff::TC,
         ejx::FourierMode{TX},
@@ -250,7 +253,6 @@ struct BasisComponent{T<:Real}
         )
     end
 end
-
 BasisComponent{T}() where {T<:Real} = BasisComponent(zero(T), FourierMode{T}(), FourierMode{T}(), Polynomial(zero(T), :y), 0) 
 #BasisComponent() = BasisComponent{T_ELEMENT}()
 
@@ -320,7 +322,7 @@ function laplacian(f::BasisComponent)
 end
 
 function *(q::Polynomial, f::BasisComponent)
-    pqparity = pparity*polyparity(q)
+    pqparity = f.pparity*polyparity(q)
     BasisComponent(f.coeff, f.ejx, f.ekz, q*p, pqparity)
 end
 
@@ -372,7 +374,35 @@ function (f::Vector{BasisComponent{T}})(x::Real, y::Real, z::Real) where {T<:Rea
     return rtn
 end
 
+# can only add components if they have the same Fourier modes
+function Base.:+(f::BasisComponent{T}, g::BasisComponent{T})  where {T<:Real}
+    if !similar(f.ejx, g.ejx) || !similar(f.ekz, g.ekz)
+        error("can't add BasisComponents whose Fourier modes don't match")
+    end
 
+    ejx = FourierMode(one(T), f.ejx.waveindex, f.ejx.wavenumber)
+    ekz = FourierMode(one(T), f.ekz.waveindex, f.ekz.wavenumber)
+
+    fcoeff = f.coeff * f.ejx.coeff * f.ekz.coeff
+    gcoeff = g.coeff * g.ejx.coeff * g.ekz.coeff
+
+    # performing  fcoeff * fpoly + gcoeff * gpoly
+
+    if (f.p == g.p)
+        # if fpoly == gpoly, then fcoeff * fpoly + gcoeff * gpoly == (fcoeff + gcoeff) * fploy
+        coeff = fcoeff + gcoeff
+        pparity = polyparity(f.p)
+        return BasisComponent(coeff, ejx, ekz, f.p, pparity)
+    else
+        # absorb coefficients into polynomials then add the polynomials
+        poly = fcoeff*f.p + gcoeff*g.p
+        pparity = polyparity(poly)
+        return BasisComponent(one(T), ejx, ekz, poly, pparity)
+    end
+end
+
+        
+    
 ############################################################################
 
 struct BasisFunction{T<:Real}
@@ -384,6 +414,8 @@ BasisFunction{T}() where {T<:Real} = BasisFunction(SVector(BasisComponent{T}(), 
 
 BasisFunction(u::BasisComponent, v::BasisComponent, w::BasisComponent) = BasisFunction(SVector(u, v, w))
 
+# evaluate BasisFunction at a point (x,y,z)
+(f::BasisFunction)(i::Int, x::Real, y::Real, z::Real) = f.u[i](x,y,z)
 (f::BasisFunction)(x::Real, y::Real, z::Real) = [f.u[1](x,y,z); f.u[2](x,y,z); f.u[3](x,y,z)]
 (f::BasisFunction)(x::Vector) = [f.u[1](x); f.u[2](x); f.u[3](x)]
 
@@ -462,6 +494,11 @@ function innerproduct(
     s
 end
 
+function Base.:+(f::BasisFunction{T}, g::BasisFunction{T}) where {T<:Real}
+    BasisFunction(f.u[1] + g.u[1], f.u[2] + g.u[2], f.u[3] + g.u[3])
+end
+
+                  
 ############################################################################
 # Utility functions from here on
 
@@ -591,6 +628,24 @@ function legendrePolynomials(T::Type, L::Int, symbol=:y)
 end
 #legendrePolynomials(L, symbol=:y) = legendrePolynomials(T_ELEMENT, L, symbol)
 
+"""
+return OffSetArray of Chebyshev polynomials T_n(y) for n=0 to K
+"""
+function chebyshevPolynomials(T::Type, L::Int, symbol=:y)
+    L >= 0 || error("invalid L value L=$(L), should be nonnegative")
+    P = OffsetVector(fill(Polynomial{T}([zero(T)], :y), L+1), -1)
+    P[0] = Polynomial{T}([1], :y)
+    if L>1
+        P[1] = Polynomial{T}([0, 1], :y)
+    end
+    for n = 2:L
+        P[n] = 2*P[1]*P[n-1] - P[n-2]
+    end
+    return P
+end
+#legendrePolynomials(L, symbol=:y) = legendrePolynomials(T_ELEMENT, L, symbol)
+
+
 
 """
     ratsqrt(n::Int)
@@ -627,7 +682,7 @@ make a set of basis functions Ψijkl, return as an array of BasisFunctions
    basis functions are all zero divergence, div Psi = 0, and zero at walls, Psi(x,±1,z) = 0.
    set definition is complicated, see LaTeX documentation elsewhere...
 """
-function basisSet(α::T, γ::T, ijkl::Matrix{Int}; normalize=false) where {T<:Real}
+function basisSet(α::T, γ::T, ijkl::Matrix{Int}; normalize=false, orthogonalize=false) where {T<:Real}
     N = size(ijkl, 1)
     J = maximum(abs.(ijkl[:,2]))
     K = maximum(abs.(ijkl[:,3]))
@@ -648,7 +703,8 @@ function basisSet(α::T, γ::T, ijkl::Matrix{Int}; normalize=false) where {T<:Re
     zeroEkz = FourierMode(zero(T), 0, γ)
     zeropoly = Polynomial(zero(T), :y)
     zerocomp = BasisComponent(0, zeroEjx, zeroEkz, zeropoly, 0)
-
+    zeroparity = polyparity(zeropoly)
+    
     # Note: the normalizer constants commented out below are an attempt to do
     # approximate normalization of rational BasisFunctions.
     Ψ = fill(BasisFunction{T}(), N)
@@ -657,39 +713,53 @@ function basisSet(α::T, γ::T, ijkl::Matrix{Int}; normalize=false) where {T<:Re
         normalizer = one(T)
         if i == 1       # j=0
             #normalizer = normalize ? T(min1(l)*Snormalizer(l)) : one(T)
-            Ψu = BasisComponent(one(T), Ejx[0], Ekz[k], Sprime[l], parity(l))
-            Ψ[n] = BasisFunction(Ψu, zerocomp, zerocomp)
+            Ψu = BasisComponent(one(T),  Ejx[0], Ekz[k],  Sprime[l], parity(l))
+            Ψv = BasisComponent(zero(T), Ejx[0], Ekz[k],  zeropoly,  zeroparity)  # zero, but match fourier modes
+            Ψw = BasisComponent(zero(T), Ejx[0], Ekz[-k], zeropoly,  zeroparity)  # zero, but match fourier modes
+            Ψ[n] = BasisFunction(Ψu,  Ψv,  Ψw)
 
         elseif i == 2   # j=0, k≠0, l≠0
             #normalizer = normalize ? T((γ*abs(k) + min1(l))*Snormalizer(l)) : one(T)
-            Ψv = BasisComponent(γ*k, Ejx[0], Ekz[k], S[l], parity(l+1))
-            Ψw = BasisComponent(one(T),   Ejx[0], Ekz[-k], Sprime[l], parity(l))
-            Ψ[n] = BasisFunction(zerocomp, Ψv, Ψw)
+            Ψu = BasisComponent(zero(T), Ejx[0], Ekz[k],  zeropoly,  zeroparity)
+            Ψv = BasisComponent(γ*k,     Ejx[0], Ekz[k],  S[l],      parity(l+1))
+            Ψw = BasisComponent(one(T),  Ejx[0], Ekz[-k], Sprime[l], parity(l))
+            Ψ[n] = BasisFunction(Ψu, Ψv, Ψw)
 
         elseif i == 3   # k=0
             #normalizer = normalize ? T(min1(l)*Snormalizer(l)) : one(T)
-            Ψw = BasisComponent(one(T), Ejx[j], Ekz[0], Sprime[l], parity(l))
-            Ψ[n] = BasisFunction(zerocomp, zerocomp, Ψw)
+            Ψu = BasisComponent(zero(T), Ejx[-j], Ekz[0], zeropoly,  zeroparity)  # zero, but match fourier modes
+            Ψv = BasisComponent(zero(T), Ejx[j],  Ekz[0], zeropoly,  zeroparity)  # zero, but match fourier modes
+            Ψw = BasisComponent(one(T),  Ejx[j],  Ekz[0], Sprime[l], parity(l))
+            Ψ[n] = BasisFunction(Ψu, Ψv, Ψw)
 
         elseif i == 4   # j≠0, k=0, l≠0
             #normalizer = normalize ? T((l + α*abs(j))*Snormalizer(l)) : one(T)
-            Ψu = BasisComponent(one(T), Ejx[-j], Ekz[0], Sprime[l], parity(l))
-            Ψv = BasisComponent(α*j, Ejx[j], Ekz[0], S[l], parity(l+1))
-            Ψ[n] = BasisFunction(Ψu, Ψv, zerocomp)
+            Ψu = BasisComponent(one(T),  Ejx[-j], Ekz[0], Sprime[l], parity(l))
+            Ψv = BasisComponent(α*j,     Ejx[j],  Ekz[0], S[l],      parity(l+1))
+            Ψw = BasisComponent(zero(T), Ejx[j],  Ekz[0], zeropoly,  zeroparity)  # zero, but match fourier modes            
+            Ψ[n] = BasisFunction(Ψu, Ψv,  Ψw)
 
         elseif i == 5   # j≠0, k≠0
             #normalizer = normalize ? T((α*abs(j) + γ*abs(k))*min1(l)*Snormalizer(l)) : one(T)
-            Ψu = BasisComponent( γ*k, Ejx[-j], Ekz[k], Sprime[l], parity(l)) 
-            Ψw = BasisComponent(-α*j, Ejx[j], Ekz[-k], Sprime[l], parity(l))
-            Ψ[n] = BasisFunction(Ψu, zerocomp, Ψw)
-
-        elseif i == 6   # j≠0, k≠0, l≠0
-            #normalizer = normalize ? T((l*γ*abs(k) + 2α*γ*abs(j*k) + l*α*abs(j))*Snormalizer(l)) : one(T)
-            Ψu = BasisComponent(γ*k,      Ejx[-j], Ekz[k], Sprime[l], parity(l))
-            Ψv = BasisComponent(2α*γ*j*k, Ejx[j], Ekz[k], S[l], parity(l+1))                
-            Ψw = BasisComponent(α*j,      Ejx[j], Ekz[-k], Sprime[l], parity(l))
+            Ψu = BasisComponent( γ*k,    Ejx[-j], Ekz[k],  Sprime[l], parity(l)) 
+            Ψv = BasisComponent(zero(T), Ejx[j],  Ekz[k],  zeropoly,  zeroparity) 
+            Ψw = BasisComponent(-α*j,    Ejx[j],  Ekz[-k], Sprime[l], parity(l))
             Ψ[n] = BasisFunction(Ψu, Ψv, Ψw)
 
+        elseif i == 6   # j≠0, k≠0, l≠0
+            if orthogonalize
+                c = (α*j)^2 + (γ*k)^2
+                Ψu = BasisComponent(α*j/c,   Ejx[-j], Ekz[k],  Sprime[l], parity(l))
+                Ψv = BasisComponent(one(T),  Ejx[j],  Ekz[k],  S[l],      parity(l+1))                
+                Ψw = BasisComponent(γ*k/c,   Ejx[j],  Ekz[-k], Sprime[l], parity(l))
+                Ψ[n] = BasisFunction(Ψu, Ψv, Ψw)
+            else
+                #normalizer = normalize ? T((l*γ*abs(k) + 2α*γ*abs(j*k) + l*α*abs(j))*Snormalizer(l)) : one(T)
+                Ψu = BasisComponent(γ*k,      Ejx[-j], Ekz[k],  Sprime[l], parity(l))
+                Ψv = BasisComponent(2α*γ*j*k, Ejx[j],  Ekz[k],  S[l],      parity(l+1))                
+                Ψw = BasisComponent(α*j,      Ejx[j],  Ekz[-k], Sprime[l], parity(l))
+                Ψ[n] = BasisFunction(Ψu, Ψv, Ψw)
+            end
         else
             println("oops! logic error, execution shouldn't get here; i==$(i)")
             Ψ[n] = BasisFunction(zerocomp, zerocomp, zerocomp)
@@ -700,6 +770,7 @@ function basisSet(α::T, γ::T, ijkl::Matrix{Int}; normalize=false) where {T<:Re
     end
     Ψ
 end
+
 
 
 
