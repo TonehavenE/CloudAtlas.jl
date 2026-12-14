@@ -1,54 +1,107 @@
 import Base.length
 
+
+# """
+# ODEModel
+# """
+# struct ODEModel{T, TB, TF, TDF} 
+#     α::T                         # streamwise wavenumber α = 2pi/Lx
+#     γ::T                         # spanwise wavenumber γ = 2pi/Lz
+#     H::Vector{Symmetry}          # symmetry subgroup
+#     ijkl::Matrix{Int}            # set of allowed i,j,k,l indices 
+#     Ψ::Vector{BasisFunction{T}}  # basis set built from allowed i,j,k,l
+#     #Ψshear::Vector{T}            # value of dΨudy at walls, used to calculate shear rate
+#     B::AbstractMatrix{T}         # inner product matrix 
+#     A1::AbstractMatrix{T}        # linear term arising from base flow
+#     A2::AbstractMatrix{T}        # linear term arising from Laplacian
+#     N::SparseBilinear{T}         # nonlinear term from u dot grad u
+#     Bfact::TB                    # LU factorization of inner product matrix
+#     f::TF                        # RHS function for ODE dx/dt = f(x,R) 
+#     Df::TDF                      # Df(x,R), the derivative of f, [Df]_ij = df_i/dx_j
+# end
+
 """
 ODEModel
 """
-struct ODEModel{T<:Real, TB, TF, TDF}
+struct ODEModel{T<:Real} 
     α::T                         # streamwise wavenumber α = 2pi/Lx
     γ::T                         # spanwise wavenumber γ = 2pi/Lz
-    H::Vector{Symmetry}          # symmetry subgroup
-    ijkl::Matrix{Int}            # set of allowed i,j,k,l indices 
-    Ψ::Vector{BasisFunction{T}}  # basis set built from allowed i,j,k,l
-    #Ψshear::Vector{T}            # value of dΨudy at walls, used to calculate shear rate
-    B::AbstractMatrix{T}         # inner product matrix 
-    A1::AbstractMatrix{T}        # linear term arising from base flow
-    A2::AbstractMatrix{T}        # linear term arising from Laplacian
-    N::SparseBilinear{T}         # nonlinear term from u dot grad u
-    Bfact::TB                    # LU factorization of inner product matrix
-    f::TF                        # RHS function for ODE dx/dt = f(x,R) 
-    Df::TDF                      # Df(x,R), the derivative of f, [Df]_ij = df_i/dx_j
+    H::Vector{Symmetry}
+    ijkl::Matrix{Int}
+    Ψ::Vector{BasisFunction{T}}
+    B::Matrix{T}
+    A1::Matrix{T}
+    A2::Matrix{T}
+    N::SparseBilinear{T}
+    Bfact
+    f
+    Df
 end
 
-function ODEModel(α::T, γ::T, J::Int, K::Int, L::Int, H::Vector{Symmetry}; normalize=false) where T<:Real
-    ijkl = basisIndices(J,K,L,H)    # Compute set of allowed ijkl for H-symmetric Ψijkl 
-    m = size(ijkl,1)                # State space dimension
-    println("J,K,L,m == $J,$K,$L,$m")
+
+
+function ODEModel(α::T, γ::T, J::Int, K::Int, L::Int, H::Vector{Symmetry}; normalize=false, orthogonalize=false) where T<:Real
+    ijkl = basisIndices(J,K,L,H)    # Compute set of allowed ijkl for H-symmetric Ψijkl
+
+    println("J,K,L,m == $J,$K,$L,$size(ijkl,1)")
     println("(2J+1)(2K+1)(2L+1) + 1 == $((2J+1)*(2K+1)*(2L+1) + 1)")
+    
+    ODEModel(α, γ, ijkl, H; normalize=normalize)
+end
+
+function ODEModel(α::T, γ::T, ijkl, H::Vector{Symmetry}; normalize=false, orthogonalize=false) where T<:Real
+    m = size(ijkl,1)                # State space dimension
         
-    Ψ = basisSet(α, γ, ijkl, normalize=normalize)  # Construct basis set 
+    Ψ = basisSet(α, γ, ijkl, normalize=normalize, orthogonalize=orthogonalize)  # Construct basis set 
 
     println("Making matrices B,A ...")
     y = Polynomial{T, :y}([zero(T), one(T)])
-    B   = [innerproduct(Ψ[i], Ψ[j]) for i in 1:m, j in 1:m]
-    A1a = [-innerproduct(Ψ[i], y*xderivative(Ψ[j])) for i in 1:m, j in 1:m]
-    A1b = [-innerproduct(Ψ[i], vex(Ψ[j])) for i in 1:m, j in 1:m]
-    A2  = [innerproduct(Ψ[i], laplacian(Ψ[j])) for i in 1:m, j in 1:m]
-    A1 = A1a + A1b
+
+    #B   = [innerproduct(Ψ[i], Ψ[j]) for i in 1:m, j in 1:m]
+    #A1a = [-innerproduct(Ψ[i], y*xderivative(Ψ[j])) for i in 1:m, j in 1:m]
+    #A1b = [-innerproduct(Ψ[i], vex(Ψ[j])) for i in 1:m, j in 1:m]
+    #A2  = [innerproduct(Ψ[i], laplacian(Ψ[j])) for i in 1:m, j in 1:m]
+    #A1 = A1a + A1b
+    B = zeros(T,m,m)
+    A1 = zeros(T,m,m)
+    A2 = zeros(T,m,m)
+    
+    for j in 1:m
+        ydΨjdx = y*xderivative(Ψ[j])
+        vexΨj = vex(Ψ[j])
+        laplΨj = laplacian(Ψ[j])
+        for i in 1:m
+            B[i,j] = innerproduct(Ψ[i], Ψ[j])
+            A1[i,j] = -(innerproduct(Ψ[i], ydΨjdx) + innerproduct(Ψ[i], vexΨj))
+            A2[i,j] = innerproduct(Ψ[i], laplΨj)
+        end
+    end
 
     println("Making quadratic operator N...")
     Ndense = zeros(T, m, m, m)
+    I = zeros(Int, 0)  # here I,J,K are vectors of indices of nonzero values in the sparse N
+    J = zeros(Int, 0)
+    K = zeros(Int, 0)
+    V = zeros(T, 0)
     for j in 1:m
         print("$j ")
         for k in 1:m
             Ψj_dotgrad_Ψk = dotgrad(Ψ[j], Ψ[k])
             for i in 1:m
                 val = -innerproduct(Ψ[i], Ψj_dotgrad_Ψk)
-                Ndense[i,j,k] = abs(val) > 1e-15 ? val : zero(T) 
+                if abs(val) > 1e-15 
+                    push!(I,i)
+                    push!(J,j)
+                    push!(K,k)
+                    push!(V,val)
+                end
             end
         end
     end
+    @show typeof(V)
     println()
-    N  = SparseBilinear(Ndense)
+    #N  = SparseBilinear(Ndense)
+    N  = SparseBilinear(I,J,K,V,m)
 
     # precompute LU decomp of Bf to speed repeated calls to Bf x = b solves
     Bfact = lu(B)

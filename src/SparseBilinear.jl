@@ -15,7 +15,7 @@ end
 """
 construct SparseBilinear operator from vectors I,J,K of indices and m-vector V of values
 """
-SparseBilinear(I, J, K, V::Vector{T}, m) where T<:Number = SparseBilinear{T}([I J K], V, m)
+SparseBilinear(I, J, K, V::Vector{T}, m) where T<:Number = SparseBilinear([I J K], V, m)
 
 
 """
