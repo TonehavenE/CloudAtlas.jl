@@ -3,6 +3,89 @@ function printflush(string)
     flush(stdout)
 end
 
+"""
+    hookstepsolve_tw(model, R, xguess, params=SearchParams())
+
+Solve a traveling-wave residual using fixed-reference phase conditions.
+The reference xref is frozen to the initial guess (x part only) for the Newton solve.
+"""
+function hookstepsolve(
+    model::ODEModel,
+    R::Real,
+    xguess::AbstractVector{T},
+    params = SearchParams();
+    xref = nothing
+) where {T<:Real}
+    model.Cx === nothing && error("model has no TW operators (Cx)")
+    model.Cz === nothing && error("model has no TW operators (Cz)")
+
+    if xref === nothing
+        xref, _, _ = extract_components(xguess, model)
+        xref = copy(xref)
+    else
+        m = length(model)
+        length(xref) == m || error("xref must have length $m")
+        xref = copy(xref)
+    end
+
+    g_ref = g_tw_with_ref(model, xref)
+    Dg_ref = Dg_tw_with_ref(model, xref)
+
+    f = xi -> g_ref(xi, R)
+    Df = xi -> Dg_ref(xi, R)
+
+    return hookstepsolve(f, Df, xguess, params)
+end
+
+hookstepsolve_tw(model::ODEModel, R::Real, xguess::AbstractVector{T}, params = SearchParams()) where {T<:Real} =
+    hookstepsolve(model, R, xguess, params)
+
+# Convenience overload: zero initial phase guesses (backward-compatible call site)
+hookstepsolve_rpo(model::ODEModel, R::Real, σ::Symmetry, x0guess::AbstractVector{T}, T_guess::Real, params = SearchParams()) where {T<:Real} =
+    hookstepsolve_rpo(model, R, σ, x0guess, zero(T), zero(T), T_guess, params)
+
+"""
+    hookstepsolve_rpo(model, R, σ, x0guess, ax_guess, az_guess, T_guess, params=SearchParams())
+
+Find a relative periodic orbit (RPO) satisfying τ_{ax,az}(σ(φ_R(x0,T))) = x0 using
+single shooting and the Hookstep Newton method.
+
+The unknown vector is xi = [x0; (ax); (az); T], where the continuous phase shifts ax, az
+are included only when `model.keep_cx` / `model.keep_cz` are true.
+
+Returns `(x0_sol, ax_sol, az_sol, T_sol, success)`.
+
+Requires `integrate_flow` from `CloudAtlasDiffEqExt` (load OrdinaryDiffEqTsit5 or DifferentialEquations first).
+"""
+function hookstepsolve_rpo(
+    model::ODEModel,
+    R::Real,
+    σ::Symmetry,
+    x0guess::AbstractVector{T},
+    ax_guess::Real,
+    az_guess::Real,
+    T_guess::Real,
+    params = SearchParams()
+) where {T<:Real}
+    xref = copy(x0guess)
+    g, Dg = g_rpo_with_ref(model, R, σ, xref)
+
+    xi0 = T[x0guess...]
+    model.keep_cx && push!(xi0, T(ax_guess))
+    model.keep_cz && push!(xi0, T(az_guess))
+    push!(xi0, T(T_guess))
+
+    xi_sol, success = hookstepsolve(g, Dg, xi0, params)
+
+    m   = length(x0guess)
+    x0_sol = xi_sol[1:m]
+    idx = m
+    ax_sol = model.keep_cx ? (idx += 1; xi_sol[idx]) : zero(T)
+    az_sol = model.keep_cz ? (idx += 1; xi_sol[idx]) : zero(T)
+    T_sol  = xi_sol[idx + 1]
+    return x0_sol, ax_sol, az_sol, T_sol, success
+end
+
 Base.@kwdef struct SearchParams{T<:Real}
     ftol::T=1e-08 
     xtol::T=1e-08 
@@ -74,20 +157,27 @@ function hookstep(fx, Dfx, δ, Δx_newt; δtol = 1e-04, Nmusearch=10, verbosity=
 end
 
 
-function Df_finitediff(f,x; eps=1e-06)
+function Df_finitediff(f, x; eps=1e-06, parallel=Threads.nthreads() > 1)
     fx = f(x)
     M = length(fx)
     N = length(x)
     
-    Df = zeros(M,N)
+    Df = zeros(eltype(fx), M, N)
+    if parallel
+        Threads.@threads :static for j in 1:N
+            dxj = zeros(eltype(x), N)
+            dxj[j] = eps
+            fx_dxj = f(x + dxj)
+            @views Df[:, j] .= (fx_dxj .- fx) ./ eps
+        end
+        return Df
+    end
+
     for j=1:N
-        dxj = zeros(N)
+        dxj = zeros(eltype(x), N)
         dxj[j] = eps
         fx_dxj = f(x + dxj)
-        dfdxj = (fx_dxj - fx)/eps
-        for i=1:M
-            Df[i,j] = dfdxj[i]
-        end
+        @views Df[:, j] .= (fx_dxj .- fx) ./ eps
     end
     Df
 end
@@ -349,4 +439,31 @@ function hookstepsolve(
     verbosity > 0 && printflush("Stopping because we reached maximum # of Newton iterations")
     #return x, Xiterates
     return x, false
+end
+
+"""
+    deflate(f, Df, roots; p=2, σ=1, W=I)
+
+Deflated residual of Farrell, Birkisson & Funke (2015, arXiv 1410.5620): `g(x) = M(x) f(x)` with
+`M(x) = Π_r (1/‖x - r‖^p + σ)` over the known `roots`, and ‖d‖² = d'Wd. `g` has the zeros of `f`
+except the roots (where `M` blows up), so a Newton or hookstep search on `g` cannot return a known
+root. Returns `(g, Dg)` for `hookstepsolve`; `Dg(x) = M(x) (Df(x) + f(x) ∇log M(x)')`.
+"""
+function deflate(f, Df, roots; p::Real = 2, σ::Real = 1, W = I)
+    Wroots = [W * r for r in roots]     # W d = W x - W r: one product with W per evaluation, however many roots
+    function weight(x)
+        M, dlogM = one(float(eltype(x))), zeros(float(eltype(x)), length(x))
+        Wx = W * x
+        for (r, Wr) in zip(roots, Wroots)
+            Wd = Wx - Wr
+            n = sqrt(dot(x - r, Wd))
+            m = n^(-p) + σ
+            M *= m
+            dlogM .-= (p * n^(-p - 2) / m) .* Wd
+        end
+        return M, dlogM
+    end
+    g(x) = weight(x)[1] * f(x)
+    Dg(x) = ((M, dlogM) = weight(x); M * (Df(x) + f(x) * dlogM'))
+    return g, Dg
 end

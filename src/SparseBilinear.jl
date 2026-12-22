@@ -51,6 +51,24 @@ end
 sparse(N::Array{T, 3}) where T<:Number = SparseBilinear(N)
 
 """
+    bilinear!(out, N::SparseBilinear, x, y)
+
+Overwrite `out` with the ordered contraction `N(x,y)`. Inputs are unchanged;
+`out` must not overlap either input. The output scalar type must accommodate
+the promoted operator/input type (as for `mul!`).
+"""
+function bilinear!(out::AbstractVector, N::SparseBilinear, x::AbstractVector, y::AbstractVector)
+    length(out) == length(x) == length(y) == N.m || throw(DimensionMismatch("bilinear vector lengths"))
+    (Base.mightalias(out, x) || Base.mightalias(out, y)) &&
+        throw(ArgumentError("bilinear! output must not overlap its inputs"))
+    fill!(out, zero(eltype(out)))
+    for r in eachindex(N.val)
+        out[N.ijk[r, 1]] += N.val[r] * x[N.ijk[r, 2]] * y[N.ijk[r, 3]]
+    end
+    return out
+end
+
+"""
 evaluate N_ijk x_j y_k
 """
 function (N::SparseBilinear{TN})(x::AbstractVector{TXY}, y::AbstractVector{TXY}) where {TN<:Real, TXY<:Real}

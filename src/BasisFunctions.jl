@@ -681,6 +681,10 @@ make a set of basis functions Ψijkl, return as an array of BasisFunctions
    α,γ == Fourier wavenumbers 2π/Lx, 2π/Lz, 
    basis functions are all zero divergence, div Psi = 0, and zero at walls, Psi(x,±1,z) = 0.
    set definition is complicated, see LaTeX documentation elsewhere...
+   orthogonalize == true returns an orthonormal set: the i=6 elements are redefined as the poloidal
+   counterparts of the (toroidal) i=5 elements, so the two are orthogonal, and each sequence of Ψijkl
+   with fixed i,j,k and parity of l is Gram-Schmidt orthonormalized in increasing l. The span of any set
+   that contains all lower l of each such sequence is unchanged; the y polynomials are no longer explicit.
 """
 function basisSet(α::T, γ::T, ijkl::Matrix{Int}; normalize=false, orthogonalize=false) where {T<:Real}
     N = size(ijkl, 1)
@@ -768,9 +772,35 @@ function basisSet(α::T, γ::T, ijkl::Matrix{Int}; normalize=false, orthogonaliz
             Ψ[n] = 1/norm(Ψ[n]) * Ψ[n]
         end
     end
+    orthogonalize && orthonormalize!(Ψ, ijkl)
     Ψ
 end
 
+# Linear combination Σ c[n] Ψ[n] of basis functions that share i,j,k and the parity of l (so each velocity
+# component has the same Fourier modes and polynomial parity in every Ψ[n]).
+function lincomb(Ψ::AbstractVector{BasisFunction{T}}, c::AbstractVector{T}) where {T<:Real}
+    comp(m) = (ref = Ψ[1].u[m]; ref.coeff == 0 ? ref :
+               BasisComponent(one(T), ref.ejx, ref.ekz, sum(c[n] * Ψ[n].u[m].coeff * Ψ[n].u[m].p for n in eachindex(Ψ)), ref.pparity))
+    BasisFunction(comp(1), comp(2), comp(3))
+end
+
+# Gram-Schmidt (twice) over increasing l within each sequence of fixed i,j,k and parity of l, then normalize.
+function orthonormalize!(Ψ::Vector{BasisFunction{T}}, ijkl::Matrix{Int}) where {T<:Real}
+    groups = Dict{NTuple{4,Int},Vector{Int}}()
+    for n in axes(ijkl, 1)
+        push!(get!(groups, (ijkl[n, 1], ijkl[n, 2], ijkl[n, 3], parity(ijkl[n, 4])), Int[]), n)
+    end
+    for idx in values(groups)
+        sort!(idx, by = n -> ijkl[n, 4])
+        for (a, n) in enumerate(idx)
+            for _ in 1:2, q in idx[1:a-1]
+                Ψ[n] = lincomb([Ψ[n], Ψ[q]], [one(T), -innerproduct(Ψ[q], Ψ[n])])
+            end
+            Ψ[n] = 1/norm(Ψ[n]) * Ψ[n]
+        end
+    end
+    Ψ
+end
 
 
 
@@ -781,9 +811,9 @@ make a set of basis functions Ψijkl
             (j,k, are x,z Fourier indices, l is y polynomial index, i is 1 through 6 for diff forms of Ψ
    basis functions are all zero divergence, div Psi = 0, and zero at walls, Psi(x,±1,z) = 0.
 """
-function basisSet(α::Real, γ::Real, J::Int, K::Int, L::Int; normalize=false)
+function basisSet(α::Real, γ::Real, J::Int, K::Int, L::Int; normalize=false, orthogonalize=false)
     ijkl = basisIndices(J,K,L)
-    Ψ = basisSet(α, γ, ijkl, normalize=normalize)
+    Ψ = basisSet(α, γ, ijkl, normalize=normalize, orthogonalize=orthogonalize)
 end
 
 m2xyz(m) = m==1 ? "x" : (m==2 ? "y" : "z") # produce string x,y, or z from integer index m 
