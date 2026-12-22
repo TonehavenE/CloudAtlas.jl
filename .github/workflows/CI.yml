@@ -1,7 +1,7 @@
 name: CI
 on:
   push:
-    branches: [main]
+    branches: [main, 'release/**']
   pull_request:
 jobs:
   test:
@@ -20,3 +20,10 @@ jobs:
       - uses: julia-actions/cache@v2
       - uses: julia-actions/julia-buildpkg@v1
       - uses: julia-actions/julia-runtest@v1
+      - name: Run the examples
+        run: |
+          julia --project=examples -e 'using Pkg; Pkg.instantiate()'
+          for script in examples/*.jl; do
+            echo "== $script"
+            julia --project=examples "$script"
+          done
