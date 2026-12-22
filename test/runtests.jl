@@ -238,11 +238,9 @@ tz = Symmetry(1, 1, 1, 0//1, 1//2)
 
     include("shear_dissipation.jl")
     include("periodic_orbits.jl")
-    include("galerkin_diagnostics.jl")
     include("ode_model_sparse_assembly.jl")
+    include("nested_embedding.jl")
     include("ode_kernels.jl")
     include("continuation.jl")
     include("geometry_family.jl")
-    include("energy_coordinates.jl")
-    include("loop_diagnostics.jl")
 end

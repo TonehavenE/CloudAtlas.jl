@@ -26,7 +26,7 @@ export FourierMode, BasisComponent, BasisFunction, compatible, isorthogonal, inn
 include("ODEModels.jl")
 
 export ODEModel, shear_function, dissipation_function, dissipation_term, cnab2, shear, length, is_tw
-export apply_symmetry, apply_continuous_shift, g_rpo_with_ref
+export apply_symmetry, apply_continuous_shift, g_rpo_with_ref, nested_embedding
 export build_dissipation_matrix, power_input, dissipation_rate
 
 include("ODEKernels.jl")
@@ -36,21 +36,6 @@ include("GeometryFamily.jl")
 export FastQuadratic, quadratic!, add_quadratic_jacobian!
 export GeometryFamily, FamilyEvaluator, GeometryOperators, equilibrium_residual, equilibrium_jacobian
 export newton_equilibrium, locate_fold, fold_solve
-
-include("EnergyCoordinates.jl")
-export EnergyCoordinates, EnergyWorkspace, to_energy, from_energy, energy_rhs!, energy_jvp!
-
-include("GalerkinDiagnostics.jl")
-
-export weak_residual, weak_jacobian, physical_norm, dual_norm
-export roll_streak_wave_labels, roll_streak_wave_energies, horizontal_energies
-export quadratic_form_contributions, aggregate_nonlinear_transfers
-export cumulative_transfer_fraction, structural_identity_report
-export liftability_diagnostics
-
-include("LoopDiagnostics.jl")
-export nested_embedding, MetricProjection, project_coefficients, project_state
-export periodic_time_derivative, loop_defect_diagnostics
 
 include("Hookstep.jl")
 

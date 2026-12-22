@@ -297,6 +297,33 @@ function dissipation_term(f::BasisFunction{T}, g::BasisFunction{T}) where {T<:Re
     return val_x + val_y + val_z
 end
 
+# Row of target_ijkl that equals each row of source_ijkl
+function embedding_positions(source_ijkl, target_ijkl)
+    target = Dict(Tuple(target_ijkl[n, :]) => n for n in axes(target_ijkl, 1))
+    positions = Int[]
+    for n in axes(source_ijkl, 1)
+        key = Tuple(source_ijkl[n, :])
+        haskey(target, key) || error("target basis does not contain source mode $key")
+        push!(positions, target[key])
+    end
+    return positions
+end
+
+"""
+    nested_embedding(source::ODEModel, target::ODEModel)
+
+Return the matrix E for which E*x are the coefficients in target of the velocity field with
+coefficients x in source. target must have the same α, γ and contain all basis functions of source.
+"""
+function nested_embedding(source::ODEModel, target::ODEModel)
+    (source.α == target.α && source.γ == target.γ) ||
+        throw(ArgumentError("exact embedding requires identical geometry"))
+    positions = embedding_positions(source.ijkl, target.ijkl)
+    scales = [innerproduct(target.Ψ[i], source.Ψ[j]) /
+              innerproduct(target.Ψ[i], target.Ψ[i]) for (j, i) in enumerate(positions)]
+    return sparse(positions, collect(1:length(source)), scales, length(target), length(source))
+end
+
 """
     build_dissipation_matrix(model)
     build_dissipation_matrix(Ψ)
