@@ -174,8 +174,18 @@ tz = Symmetry(1, 1, 1, 0//1, 1//2)
 
     @time @testset "Orthonormal basis" begin
         α, γ = 1.0, 2.0
-        Ψ = basisSet(α, γ, 2, 2, 5; orthogonalize = true)
+        Ψ = basisSet(α, γ, 2, 2, 5; orthogonalize = true, normalize = true)
         @test [innerproduct(p, q) for p in Ψ, q in Ψ] ≈ I atol = 1e-12
+
+        # orthogonalize alone does not rescale, and is exact in rational arithmetic
+        T = Rational{BigInt}
+        Q = basisSet(T(1), T(2), 1, 1, 5; orthogonalize = true)
+        G = [innerproduct(p, q) for p in Q, q in Q]
+        @test eltype(G) == T
+        @test isdiag(G) && all(>(0), diag(G))
+        @test Q[1].u[1].p == basisSet(T(1), T(2), 1, 1, 5)[1].u[1].p
+        F = basisSet(1.0, 2.0, 1, 1, 5; orthogonalize = true)
+        @test [innerproduct(p, q) for p in F, q in F] ≈ Float64.(G)
 
         rng = MersenneTwister(1)
         pts = [(2π * rand(rng), 2rand(rng) - 1, π * rand(rng)) for _ in 1:5]
@@ -186,7 +196,7 @@ tz = Symmetry(1, 1, 1, 0//1, 1//2)
         # Same Galerkin model in new coordinates: Nagata eqb of the explicit basis maps to an eqb.
         H = [sx*sy*sz, sz*tx*tz]
         old = ODEModel(α, γ, 1, 1, 3, H)
-        new = ODEModel(α, γ, 1, 1, 3, H, orthogonalize = true)
+        new = ODEModel(α, γ, 1, 1, 3, H, orthogonalize = true, normalize = true)
         @test new.B ≈ I atol = 1e-12
         R = 200.0
         xguess = [0.105, -0.0539, 0.388, -0.0172, -0.0133, 0.0113, -0.00706, 0.0240, -0.0344, -0.00868,

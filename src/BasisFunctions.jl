@@ -681,10 +681,11 @@ make a set of basis functions Ψijkl, return as an array of BasisFunctions
    α,γ == Fourier wavenumbers 2π/Lx, 2π/Lz, 
    basis functions are all zero divergence, div Psi = 0, and zero at walls, Psi(x,±1,z) = 0.
    set definition is complicated, see LaTeX documentation elsewhere...
-   orthogonalize == true returns an orthonormal set: the i=6 elements are redefined as the poloidal
+   orthogonalize == true returns an orthogonal set: the i=6 elements are redefined as the poloidal
    counterparts of the (toroidal) i=5 elements, so the two are orthogonal, and each sequence of Ψijkl
-   with fixed i,j,k and parity of l is Gram-Schmidt orthonormalized in increasing l. The span of any set
+   with fixed i,j,k and parity of l is Gram-Schmidt orthogonalized in increasing l. The span of any set
    that contains all lower l of each such sequence is unchanged; the y polynomials are no longer explicit.
+   Add normalize == true for an orthonormal set. Without it the arithmetic is exact for rational α, γ.
 """
 function basisSet(α::T, γ::T, ijkl::Matrix{Int}; normalize=false, orthogonalize=false) where {T<:Real}
     N = size(ijkl, 1)
@@ -772,7 +773,7 @@ function basisSet(α::T, γ::T, ijkl::Matrix{Int}; normalize=false, orthogonaliz
             Ψ[n] = 1/norm(Ψ[n]) * Ψ[n]
         end
     end
-    orthogonalize && orthonormalize!(Ψ, ijkl)
+    orthogonalize && orthogonalize!(Ψ, ijkl, normalize)
     Ψ
 end
 
@@ -784,8 +785,8 @@ function lincomb(Ψ::AbstractVector{BasisFunction{T}}, c::AbstractVector{T}) whe
     BasisFunction(comp(1), comp(2), comp(3))
 end
 
-# Gram-Schmidt (twice) over increasing l within each sequence of fixed i,j,k and parity of l, then normalize.
-function orthonormalize!(Ψ::Vector{BasisFunction{T}}, ijkl::Matrix{Int}) where {T<:Real}
+# Gram-Schmidt (twice) over increasing l within each sequence of fixed i,j,k and parity of l.
+function orthogonalize!(Ψ::Vector{BasisFunction{T}}, ijkl::Matrix{Int}, normalize::Bool) where {T<:Real}
     groups = Dict{NTuple{4,Int},Vector{Int}}()
     for n in axes(ijkl, 1)
         push!(get!(groups, (ijkl[n, 1], ijkl[n, 2], ijkl[n, 3], parity(ijkl[n, 4])), Int[]), n)
@@ -794,9 +795,9 @@ function orthonormalize!(Ψ::Vector{BasisFunction{T}}, ijkl::Matrix{Int}) where 
         sort!(idx, by = n -> ijkl[n, 4])
         for (a, n) in enumerate(idx)
             for _ in 1:2, q in idx[1:a-1]
-                Ψ[n] = lincomb([Ψ[n], Ψ[q]], [one(T), -innerproduct(Ψ[q], Ψ[n])])
+                Ψ[n] = lincomb([Ψ[n], Ψ[q]], [one(T), -innerproduct(Ψ[q], Ψ[n])/innerproduct(Ψ[q], Ψ[q])])
             end
-            Ψ[n] = 1/norm(Ψ[n]) * Ψ[n]
+            normalize && (Ψ[n] = 1/norm(Ψ[n]) * Ψ[n])
         end
     end
     Ψ
