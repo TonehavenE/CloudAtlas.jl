@@ -1,0 +1,8 @@
+[deps]
+CloudAtlas = "b31a9ccd-01a9-4409-bcc3-9c4abd24a9a3"
+LinearAlgebra = "37e2e46d-f89d-539d-b4ee-838fcccc9c8e"
+OrdinaryDiffEqTsit5 = "b1df2697-797e-41e3-8120-5422d3b24e4a"
+Printf = "de0858da-6303-5e67-8744-51eddeeeb8d7"
+
+[sources]
+CloudAtlas = {path = ".."}
