@@ -571,7 +571,8 @@ function g_rpo_with_ref(model::ODEModel, R::Real, σ::Symmetry, xref::AbstractVe
         az  = model.keep_cz ? (idx += 1; xi[idx]) : zero(eltype(xi))
         T   = xi[idx + 1]
 
-        sol   = integrate_flow(model, x0, (0.0, T); R=R, saveat=T)
+        # Tight tolerances, so that a small residual means the orbit itself closes and Dg is accurate
+        sol   = integrate_flow(model, x0, (0.0, T); R=R, saveat=T, reltol=1e-10, abstol=1e-10)
         x_end = sol.u[end]
         x_ret = apply_continuous_shift(apply_symmetry(σ, model, x_end), model, ax, az)
 
