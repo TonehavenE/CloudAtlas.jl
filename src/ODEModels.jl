@@ -304,7 +304,7 @@ end
 Integrate odemodel in time using 2nd-order Crank-Nicolson, Adams-Bashforth time stepping
 from initial condition x₀ at Reynolds number R, taking Nsteps steps of length Δt, and
 saving every nsave-th time step. Return t and x(t) in vector t, matrix X, where
-t[n] = tₙ₋₁ = (n-1)*save*Δt and X[:,n] = x(tₙ₋₁).
+t[n] = (n-1)*nsave*Δt and X[n,:] = x(t[n]), starting with t[1] = 0 and X[1,:] = x₀.
 """
 function cnab2(x₀, odemodel, R, Δt, Nsteps, nsave; verbosity=0)
 
@@ -322,12 +322,12 @@ function cnab2(x₀, odemodel, R, Δt, Nsteps, nsave; verbosity=0)
 
     Nsave = Nsteps÷nsave # total number of saved steps (+ 1 for step zero)
 
-    X = zeros(Nsave, length(x₀))
-    t = (0:Nsave-1)*Δt
+    X = zeros(Nsave+1, length(x₀))
+    t = (0:Nsave)*(nsave*Δt)
 
     X[1,:] = x₀
 
-    k = 1
+    k = 2
     for n = 1:Nsteps
         verbosity > 0 && n % 10 == 0 && print("$n ")
         Nxn1 .= Nxn    # shift previous N(xⁿ) to N(xⁿ⁻¹)

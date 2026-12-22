@@ -16,6 +16,12 @@ using OrdinaryDiffEqTsit5
     @test err(0.01) < 1e-4
     @test 3 < err(0.02)/err(0.01) < 5
 
+    # every saved row is the state at its labelled time, starting from the initial condition
+    t, X = cnab2(xguess, model, R, 0.01, 300, 100)
+    @test t ≈ 0:3
+    @test X[1, :] == xguess
+    @test all(norm(X[n, :] - accurate(xguess, t[n])) < 1e-4 for n in 2:4)
+
     identity = Symmetry(1, 1, 1)
     x, ax, az, T, success = hookstepsolve_rpo(model, R, identity, xguess, 18.7, SearchParams(verbosity=0))
     @test success
