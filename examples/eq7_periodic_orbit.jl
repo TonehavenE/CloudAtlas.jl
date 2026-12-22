@@ -17,7 +17,7 @@ xlower, success = hookstepsolve(x -> model.f(x, 300.0), x -> model.Df(x, 300.0),
 success || error("search failed")
 
 # Follow the lower branch down to its critical Re, and step onto the upper branch along the null vector
-ops = GeometryOperators(α, γ, model.B, model.A1, model.A2, FastQuadratic(model.N), model.Ψshear)
+ops = GeometryOperators(model)
 critical = locate_fold(ops, xlower, 300.0)
 critical.converged || error("critical point not found")
 Rc = 1/critical.ρ

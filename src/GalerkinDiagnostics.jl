@@ -1,17 +1,37 @@
-"""Return the weak Galerkin residual `A1*x + A2*x/Re + N(x,x)`."""
+# Energies, energy transfers and consistency checks of a model
+
+"""
+    weak_residual(model, x, Re)
+
+Return B*f(x,Re) = A1*x + A2*x/Re + N(x).
+"""
 weak_residual(model::ODEModel, x::AbstractVector, Re::Real) =
     model.A1 * x + (model.A2 * x) / Re + model.N(x)
 
-"""Return the Jacobian of [`weak_residual`](@ref) with respect to `x`."""
+"""
+    weak_jacobian(model, x, Re)
+
+Return the derivative of `weak_residual` with respect to x.
+"""
 weak_jacobian(model::ODEModel, x::AbstractVector, Re::Real) =
     model.A1 + model.A2 / Re + derivative(model.N, x)
 
-"""Physical velocity norm induced by a Galerkin mass matrix."""
+"""
+    physical_norm(model, x)
+    physical_norm(B, x)
+
+Return sqrt(x'B*x), the L2 norm of the velocity field with coefficients x.
+"""
 physical_norm(B::AbstractMatrix, x::AbstractVector) =
     sqrt(max(real(dot(x, B * x)), zero(real(dot(x, B * x)))))
 physical_norm(model::ODEModel, x::AbstractVector) = physical_norm(model.B, x)
 
-"""Dual norm of a weak residual, `sqrt(r' * B^-1 * r)`."""
+"""
+    dual_norm(model, r)
+    dual_norm(B, r)
+
+Return sqrt(r'B⁻¹r), which for r = B*x is physical_norm(B, x).
+"""
 dual_norm(B::AbstractMatrix, r::AbstractVector) =
     sqrt(max(real(dot(r, B \ r)), zero(real(dot(r, B \ r)))))
 dual_norm(model::ODEModel, r::AbstractVector) = dual_norm(model.B, r)
@@ -39,9 +59,8 @@ end
 """
     roll_streak_wave_energies(model, x)
 
-Return physical `B`-metric roll, streak, wave, and total perturbation energies.
-The three subspaces are mutually `B`-orthogonal for the CloudAtlas basis. The
-result includes `partition_defect`, which should be roundoff-sized.
+Return the kinetic energies (; roll, streak, wave, total) of the perturbation velocity. The three parts
+are orthogonal, so partition_defect = roll + streak + wave - total should be near zero.
 """
 function roll_streak_wave_energies(model::ODEModel, x::AbstractVector)
     labels = roll_streak_wave_labels(model)
@@ -53,7 +72,11 @@ function roll_streak_wave_energies(model::ODEModel, x::AbstractVector)
             partition_defect = roll + streak + wave - total)
 end
 
-"""Return physical energies grouped by horizontal Fourier magnitude `(|j|,|k|)`."""
+"""
+    horizontal_energies(model, x)
+
+Return a Dict of the kinetic energy in each pair of Fourier wavenumbers (|j|,|k|).
+"""
 function horizontal_energies(model::ODEModel, x::AbstractVector)
     groups = Dict{Tuple{Int,Int},Vector{Int}}()
     for n in eachindex(x)
@@ -66,19 +89,16 @@ end
 """
     quadratic_form_contributions(B, x)
 
-Coordinate contributions `x .* (B*x)` to `x'B*x`. They sum exactly but may be
-negative when the basis is not orthogonal, so wall-normal aggregations made
-from them are explicitly basis-dependent.
+Return x .* (B*x), the contribution of each coefficient to x'B*x. They depend on the choice of basis,
+and can be negative if it is not orthogonal.
 """
 quadratic_form_contributions(B::AbstractMatrix, x::AbstractVector) = x .* (B * x)
 
 """
     aggregate_nonlinear_transfers(model, x; labels=roll_streak_wave_labels(model))
 
-Aggregate the exact kinetic-energy-rate terms
-`x[i] * N[i,j,k] * x[j] * x[k]`. The key is
-`(receiving_sector, input_sector_1, input_sector_2)`; input sectors are sorted
-because both ordered tensor entries are already included in `model.N`.
+Return a Dict of the rates of energy transfer x[i]*N[i,j,k]*x[j]*x[k], summed over basis functions
+with the same labels. The keys are (receiver, input1, input2), with the two inputs in sorted order.
 """
 function aggregate_nonlinear_transfers(
     model::ODEModel,
@@ -97,7 +117,12 @@ function aggregate_nonlinear_transfers(
     return transfers
 end
 
-"""Cumulative fraction of absolute grouped transfer captured by largest groups."""
+"""
+    cumulative_transfer_fraction(transfers)
+
+Return the fractions of the total absolute transfer in the largest 1, 2, 3... of the groups returned
+by `aggregate_nonlinear_transfers`.
+"""
 function cumulative_transfer_fraction(transfers::AbstractDict)
     magnitudes = sort!(abs.(collect(values(transfers))); rev = true)
     total = sum(magnitudes)
@@ -112,9 +137,9 @@ _triad_allowed(qi, qj, qk) =
 """
     structural_identity_report(model)
 
-Check the advective skew identity, horizontal Fourier selection rule, and
-horizontal block preservation of the linear operators. Defects are evaluated
-directly from the stored sparse tensor, without forming a dense cube.
+Check that the operators have the structure of the Navier-Stokes equations: N conserves energy
+(skew_defect), N couples only Fourier modes that form triads and respects the symmetries, and B, A1, A2
+do not couple different (|j|,|k|). Every value returned should be zero, up to roundoff.
 """
 function structural_identity_report(model::ODEModel)
     entries = Dict(
@@ -182,11 +207,11 @@ end
 """
     liftability_diagnostics(source_model, target_model, x, Re)
 
-Zero-embed a source state in a nested raw-coordinate target basis and compute
-the complementary forcing, unresolved block predictor, and full first Newton
-correction. Residual norms use the physical dual norm. `JUU_condition_metric`
-is formed after `B_UU` whitening; `JUU_spectrum` is the generalized dynamical
-spectrum of `(J_UU,B_UU)`.
+Estimate whether an equilibrium x of source_model leads to one of the larger target_model. Embed x in
+the target, with zeros for the unresolved coefficients U that the source lacks, and return its residual
+(leakage), the correction predicted from the unresolved block JUU of the Jacobian alone, the first full
+Newton step, and by how much each reduces the residual. JUU_spectrum are the eigenvalues of BUU⁻¹JUU.
+Build both models with the same normalize and orthogonalize options.
 """
 function liftability_diagnostics(
     source_model::ODEModel,

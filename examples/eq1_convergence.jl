@@ -10,7 +10,6 @@ H = [sx*sy*sz, sz*tx*tz]            # symmetries of the Nagata equilibrium
 R = 200.0
 
 build(J, K, L) = redirect_stdout(() -> ODEModel(α, γ, J, K, L, H; normalize=true), devnull)
-operators(m) = GeometryOperators(m.α, m.γ, m.B, m.A1, m.A2, FastQuadratic(m.N), m.Ψshear)
 
 # Channelflow field of the equilibrium projected onto the 17-dimensional J,K,L = 1,1,3 model
 model = build(1, 1, 3)
@@ -28,7 +27,7 @@ for (J, K, L) in ((1,1,3), (1,2,3), (2,2,5), (2,3,5), (2,3,7), (3,5,9))
     model = larger
 
     # follow the solution down in Re to the saddle-node bifurcation where it appears
-    ops = operators(model)
+    ops = GeometryOperators(model)
     critical = locate_fold(ops, x, R)
     critical.converged || error("critical point not found at J,K,L = $J,$K,$L")
     @printf(" %d %d %d  %3d      %.4f          %.3f          %.4f\n",

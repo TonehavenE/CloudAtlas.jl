@@ -28,7 +28,7 @@ println("\nequilibrium at Re = $R: x = ", round.(x; digits=5))
 @printf("wall shear (laminar = 1): %.4f\n", shear(x, model))
 println("eigenvalues: ", round.(eigvals(model.Df(x, R)); digits=4))
 
-ops = GeometryOperators(α, γ, model.B, model.A1, model.A2, FastQuadratic(model.N), model.Ψshear)
+ops = GeometryOperators(model)
 critical = locate_fold(ops, x, R)
 critical.converged || error("critical point not found")
 @printf("critical Re %.2f, wall shear there %.4f\n", 1/critical.ρ, shear(critical.x, ops))

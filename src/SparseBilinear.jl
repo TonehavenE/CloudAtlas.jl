@@ -53,9 +53,7 @@ sparse(N::Array{T, 3}) where T<:Number = SparseBilinear(N)
 """
     bilinear!(out, N::SparseBilinear, x, y)
 
-Overwrite `out` with the ordered contraction `N(x,y)`. Inputs are unchanged;
-`out` must not overlap either input. The output scalar type must accommodate
-the promoted operator/input type (as for `mul!`).
+Overwrite out with N(x,y). out must not share memory with x or y.
 """
 function bilinear!(out::AbstractVector, N::SparseBilinear, x::AbstractVector, y::AbstractVector)
     length(out) == length(x) == length(y) == N.m || throw(DimensionMismatch("bilinear vector lengths"))

@@ -204,12 +204,10 @@ end
     flowfield3d_u_comparison(model, xi, dns_file;
         baseflow=true, Nx=24, Nz=33, Ny=24,
         levels=8, colormap=:balance, azimuth=1.2π, ymax=1,
-        title="", subtitle="", dns_label="", ode_label="", footer="",
-        size=(1800, 980))
+        title="", subtitle="", dns_label="DNS", ode_label="ODE", footer="",
+        size=(2400, 1350), font_scale=1.0)
 
-Static side-by-side 3D contour comparison of the streamwise velocity `u` only.
-This is intended for publication and poster figures where the `u` structure is
-the only field of interest.
+Side-by-side 3D contour comparison of the streamwise velocity `u` only, with large labels.
 """
 function CloudAtlas.flowfield3d_u_comparison(model::CloudAtlas.ODEModel, xi::Vector, dns_file::AbstractString;
                                              baseflow::Bool = true,
@@ -429,9 +427,7 @@ function _load_dns_field(filename::AbstractString, Nx::Int, Nz::Int, Ny::Int;
         end
     end
 
-    # Then interpolate periodically in the Fourier directions. The previous
-    # rounded-index sampling duplicated planes whenever Nx or Nz exceeded the
-    # DNS resolution, which showed up as a jagged surface in poster figures.
+    # Then interpolate linearly, and periodically, in x and z.
     xlo, xhi, xw = _periodic_linear_map(Nx_dns, Nx)
     zlo, zhi, zw = _periodic_linear_map(Nz_dns, Nz)
 

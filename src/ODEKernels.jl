@@ -1,9 +1,9 @@
+# In-place evaluation of f(x,R) and of Df(x,R)*v, without forming matrices
+
 """
     ODEWorkspace(model, [T=eltype(model.B)])
 
-Scratch weak residual for `rhs!` and `jvp!`. Allocate one per integration/task.
-The model's existing mass factorization is reused read-only. Scratch storage
-must not overlap inputs or output. Choose `T` to accommodate input scalar types.
+Work vector for `rhs!` and `jvp!`. Use a separate one for each thread.
 """
 struct ODEWorkspace{T}
     weak::Vector{T}
@@ -20,7 +20,7 @@ function _check_workspace(out, x, workspace, m)
     return nothing
 end
 
-# Function barrier specializes the abstract matrix fields without changing ODEModel.
+# out = B⁻¹(weak + A1*v + A2*v/Re). Bfact is untyped in ODEModel, so pass the fields as arguments.
 function _linear_mass_solve!(out, weak, A1, A2, Bfact, v, Re)
     mul!(weak, A1, v, one(Re), one(Re))
     mul!(weak, A2, v, inv(Re), one(Re))
@@ -32,9 +32,8 @@ end
 """
     CloudAtlas.rhs!(out, model, x, Re, workspace)
 
-Compute `B⁻¹(A1*x + A2*x/Re + N(x,x))`, reusing `model.Bfact`.
-`out` may overlap `x`; otherwise `x` is unchanged. No model data is mutated.
-This name is not exported, to preserve existing scripts defining their own `rhs!`.
+Overwrite out with f(x,Re) = B⁻¹(A1*x + A2*x/Re + N(x)). Not exported, since scripts often define
+their own rhs!.
 """
 function rhs!(out::AbstractVector, model::ODEModel, x::AbstractVector, Re::Real, workspace::ODEWorkspace)
     _check_workspace(out, x, workspace, length(model))
@@ -46,9 +45,7 @@ end
 """
     jvp!(out, model, x, v, Re, workspace)
 
-Compute `DF(x)*v = B⁻¹(A1*v + A2*v/Re + N(v,x) + N(x,v))` without a
-dense Jacobian. Both ordered interactions are retained. `out` may overlap
-either input; inputs not overlapping `out` are unchanged.
+Overwrite out with Df(x,Re)*v = B⁻¹(A1*v + A2*v/Re + N(v,x) + N(x,v)).
 """
 function jvp!(out::AbstractVector, model::ODEModel, x::AbstractVector, v::AbstractVector, Re::Real, workspace::ODEWorkspace)
     _check_workspace(out, x, workspace, length(model))

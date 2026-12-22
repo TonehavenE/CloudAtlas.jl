@@ -88,7 +88,10 @@ function add_quadratic_jacobian!(M::AbstractMatrix, Q::FastQuadratic, x::Abstrac
 end
 
 """
-Operators of one (J, K, L, H) model at one box size. `F = (A1 + ρ A2) x + N(x, x)`, ρ = 1/Re.
+    GeometryOperators(model::ODEModel)
+
+Operators of F(x, ρ) = (A1 + ρ A2) x + N(x, x), ρ = 1/Re, at one box size. Its zeros are the equilibria
+of the model. Used by `newton_equilibrium`, `locate_fold` and `fold_solve`.
 """
 struct GeometryOperators{T}
     α::T
@@ -99,6 +102,9 @@ struct GeometryOperators{T}
     N::FastQuadratic{T}
     Ψshear::Vector{T}
 end
+
+GeometryOperators(model::ODEModel) =
+    GeometryOperators(model.α, model.γ, model.B, model.A1, model.A2, FastQuadratic(model.N), model.Ψshear)
 
 # Entries of a dense or sparse quantity as a sparse (entries × monomials) coefficient matrix.
 struct PolynomialEntries{T}
@@ -322,10 +328,20 @@ function (ev::FamilyEvaluator{T})(α::Real, γ::Real; normalize::Bool = true) wh
     return GeometryOperators(T(α), T(γ), B, A1, A2, N, Ψshear)
 end
 
+"""
+    equilibrium_residual(ops, x, ρ)
+
+Return F(x, ρ), which is zero for an equilibrium x at Re = 1/ρ.
+"""
 function equilibrium_residual(ops::GeometryOperators, x::AbstractVector, ρ::Real)
     return quadratic!(Base.similar(x), ops.N, x) + ops.A1 * x + ρ * (ops.A2 * x)
 end
 
+"""
+    equilibrium_jacobian(ops, x, ρ)
+
+Return the derivative of `equilibrium_residual` with respect to x.
+"""
 function equilibrium_jacobian(ops::GeometryOperators, x::AbstractVector, ρ::Real)
     return add_quadratic_jacobian!(ops.A1 + ρ * ops.A2, ops.N, x)
 end
@@ -352,8 +368,9 @@ end
 """
     locate_fold(ops, x, Re; dRe=-5.0, minstep=0.05, maxchange=0.2)
 
-Follow an equilibrium down in Re by natural continuation until the steps can no longer
-continue, then refine with `fold_solve`. Returns the `fold_solve` result.
+Find the critical Reynolds number of an equilibrium x at Re, i.e. the saddle-node bifurcation (fold)
+where it appears. Follow it down in Re by natural continuation until the steps fail, then refine with
+`fold_solve`. Returns the `fold_solve` result.
 """
 function locate_fold(ops::GeometryOperators, x0::AbstractVector, Re::Real;
                      dRe::Real = -5.0, minstep::Real = 0.05, maxchange::Real = 0.2)

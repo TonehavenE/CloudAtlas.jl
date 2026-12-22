@@ -1,10 +1,11 @@
+# The ODE model in coordinates where the energy is the ordinary norm
+
 """
     EnergyCoordinates(B)
     EnergyCoordinates(model::ODEModel)
 
-Factor the symmetric positive-definite Gram matrix as `B = C'C`. The energy
-coordinates `q = C*x` have energy `dot(q,q)/2`. No regularization or transformed
-quadratic tensor is used. Inspect `cond(B)` before interpreting conditioning gains.
+Coordinates q = C*x, where B = C'C is the Cholesky factorization of the inner-product matrix. The
+kinetic energy is dot(q,q)/2.
 """
 struct EnergyCoordinates{TC}
     C::TC
@@ -18,13 +19,25 @@ end
 
 EnergyCoordinates(model::ODEModel) = EnergyCoordinates(model.B)
 
-"""Map coefficients to energy coordinates, allocating the result."""
+"""
+    to_energy(coordinates, x)
+
+Return q = C*x.
+"""
 to_energy(coordinates::EnergyCoordinates, x::AbstractVecOrMat) = coordinates.C * x
 
-"""Map energy coordinates to coefficients using a triangular solve."""
+"""
+    from_energy(coordinates, q)
+
+Return x = C⁻¹*q.
+"""
 from_energy(coordinates::EnergyCoordinates, q::AbstractVecOrMat) = coordinates.C \ q
 
-"""Private scratch vectors for energy RHS/JVP evaluation; allocate one per task."""
+"""
+    EnergyWorkspace(model, [T=eltype(model.B)])
+
+Work vectors for `energy_rhs!` and `energy_jvp!`. Use a separate one for each thread.
+"""
 struct EnergyWorkspace{T}
     x::Vector{T}
     v::Vector{T}
@@ -39,8 +52,7 @@ EnergyWorkspace(model::ODEModel, ::Type{T} = eltype(model.B)) where T =
 """
     energy_rhs!(out, model, q, Re, coordinates, workspace)
 
-Evaluate the conjugated vector field, retaining the sparse interactions and mass solve.
-Output may alias input. Workspace vectors must remain private to the workspace.
+Overwrite out with dq/dt = C f(C⁻¹q, Re).
 """
 function energy_rhs!(out, model::ODEModel, q, Re, coordinates::EnergyCoordinates, workspace::EnergyWorkspace)
     _check_workspace(out, q, workspace.ode, length(model))
@@ -54,8 +66,7 @@ end
 """
     energy_jvp!(out, model, q, v, Re, coordinates, workspace)
 
-Evaluate the conjugated derivative action without a dense Jacobian or inverse.
-Output may alias either input. Workspace vectors must remain private.
+Overwrite out with C Df(C⁻¹q, Re) C⁻¹v.
 """
 function energy_jvp!(out, model::ODEModel, q, v, Re, coordinates::EnergyCoordinates, workspace::EnergyWorkspace)
     _check_workspace(out, q, workspace.ode, length(model))

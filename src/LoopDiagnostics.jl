@@ -1,9 +1,10 @@
+# Moving states between models of different size, and testing how well a smaller space holds a periodic orbit
+
 """
     nested_embedding(source::ODEModel, target::ODEModel)
 
-Exact coefficient embedding between nested CloudAtlas bases at identical
-geometry. Account for each basis function's normalization; this is not a
-projection from a larger space into a smaller one.
+Return the matrix E for which E*x are the coefficients in target of the velocity field with
+coefficients x in source. target must have the same α, γ and contain all basis functions of source.
 """
 function nested_embedding(source::ODEModel, target::ODEModel)
     (source.α == target.α && source.γ == target.γ) ||
@@ -17,9 +18,8 @@ end
 """
     MetricProjection(B, V)
 
-Cache the physical metric and factorizations for the B-orthogonal projector
-`V * (V'B*V)⁻¹ * V'B`. Require a positive-definite metric and independent columns
-of V. No regularization or explicit inverse is used.
+Orthogonal projection onto the columns of V in the inner product x'B*y. The columns must be linearly
+independent. See `project_state` and `project_coefficients`.
 """
 struct MetricProjection{TB,TV,TF,TG}
     B::TB
@@ -37,20 +37,26 @@ function MetricProjection(B::AbstractMatrix, V::AbstractMatrix)
     return MetricProjection(metric, basis, factor, gram)
 end
 
-"""B-orthogonal projection coefficients, for a state or columns of states."""
+"""
+    project_coefficients(p::MetricProjection, X)
+
+Return the c for which V*c is the projection of the state X, or of each column of X.
+"""
 project_coefficients(p::MetricProjection, X::AbstractVecOrMat) =
     p.gram_factor \ (p.V' * (p.B * X))
 
-"""B-orthogonal projection, returned in the original reference coordinates."""
+"""
+    project_state(p::MetricProjection, X)
+
+Return the projection V*c of the state X, or of each column of X.
+"""
 project_state(p::MetricProjection, X::AbstractVecOrMat) = p.V * project_coefficients(p, X)
 
 """
     periodic_time_derivative(X, T)
 
-Differentiate the trigonometric interpolant through columns `X[:,j]` at physical
-times `(j-1)T/n`. The duplicated endpoint must be excluded. This independent
-loop derivative does not evaluate an ODE. The even-grid Nyquist derivative is
-zero at the sample nodes. Uses an O(n²) differentiation matrix for modest loops.
+Return the time derivative of a function of period T from its values X[:,j] at times (j-1)T/n,
+j = 1:n, by trigonometric interpolation. Do not include the repeated end point.
 """
 function periodic_time_derivative(X::AbstractMatrix, T::Real)
     isfinite(T) && T > 0 || throw(ArgumentError("period must be finite and positive"))
@@ -70,13 +76,19 @@ end
     loop_defect_diagnostics(projection, X, dXdt, F; reference=X,
                             state_scale, rate_scale, weights)
 
-Measure a laboratory-frame loop in reference coordinates using independently
-computed physical-time derivatives and reference vector-field values. Return
-sample norms and weighted RMS/max summaries of reconstruction, `dXdt-F`, its
-B-orthogonal components, and unresolved forcing. `reference` is the comparison
-loop on the same phase grid. Positive state/rate scales must be declared and
-held fixed across comparisons; the function never rescales by the trial period.
-RPOs require the caller to supply consistent drift terms in F and dXdt.
+Measure how nearly a closed loop X[:,j] is a periodic orbit, given its time derivatives dXdt and the
+values F of the vector field at the same points. The defect dXdt - F is zero for a periodic orbit.
+Return series, the norms at each point of the loop, and summary, their weighted rms and maximum, also
+relative to state_scale and rate_scale:
+
+  reconstruction        X - reference
+  defect                dXdt - F
+  retained_defect       the part of the defect in the space of projection
+  complementary_defect  the rest of the defect
+  unresolved_forcing    the part of F outside that space
+  weak_dual             B*(dXdt - F), in the dual norm
+
+For a relative periodic orbit, include the drift terms in both F and dXdt.
 """
 function loop_defect_diagnostics(p::MetricProjection, X::AbstractMatrix,
                                  dXdt::AbstractMatrix, F::AbstractMatrix;

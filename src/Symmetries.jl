@@ -22,35 +22,13 @@ Symmetry(sx,sy,sz,ax,az) = Symmetry(sx, sy, sz, ax, az, 1)
 
 Return true if σ Ψᵢⱼₖₗ = Ψᵢⱼₖₗ 
 """
-function symmetric(ijkl::Vector{Int}, σ::Symmetry)
-    
-    rtn = σ.s
-    rtn *= σ.sx == -1 ? xreflection(ijkl) : 1
-    rtn *= σ.sy == -1 ? yreflection(ijkl) : 1
-    rtn *= σ.sz == -1 ? zreflection(ijkl) : 1
-
-    if σ.ax == 1//2
-        rtn *= xtranslationLx2(ijkl)
-    elseif σ.ax != 0//2
-        error("symmetries only implemented for half-box shifts")
-    end
-
-    if σ.az == 1//2
-        rtn *= ztranslationLz2(ijkl)
-    elseif σ.az != 0//2
-        error("symmetries only implemented for half-box shifts")
-    end
-
-    return rtn == 1
-end
+symmetric(ijkl::Vector{Int}, σ::Symmetry) = symmetry_sign(ijkl, σ) == 1
 
 
 """
     symmetry_sign(ijkl::Vector{Int}, σ::Symmetry)
 
-Return the sign (±1) with which σ maps Ψᵢⱼₖₗ to itself.
-All supported symmetries (reflections + half-box translations) act diagonally
-on the basis, so `symmetric(ijkl, σ)` is equivalent to `symmetry_sign(ijkl, σ) == 1`.
+Return the sign s = ±1 for which σ Ψᵢⱼₖₗ = s Ψᵢⱼₖₗ
 """
 function symmetry_sign(ijkl::Vector{Int}, σ::Symmetry)
     rtn = σ.s
