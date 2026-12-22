@@ -6,8 +6,6 @@ using Statistics
 using DelimitedFiles
 using LinearAlgebra
 
-export velocity_fields, velocity_fields_dns, velocity_fields_comparison, PlotSettings, DNSData, VelocityField
-
 """
     myreaddlm(filename)
 
@@ -80,18 +78,18 @@ function CloudAtlas.plot_xy_plane!(ax, vf::VelocityField, settings::CloudAtlas.P
 end
 
 """
-    plot_yz_plane!(ax, vf::VelocityField, settings::CloudAtlas.PlotSettings; Lz=π, x_slice=0.0)
+    plot_yz_plane!(ax, vf::VelocityField, settings::CloudAtlas.PlotSettings; Lz=π, x_slice=0.0, colorrange=(-1,1))
 
 Plot (v, w) velocity field in the yz-plane at fixed x, with u heatmap background.
 """
 function CloudAtlas.plot_yz_plane!(ax, vf::VelocityField, settings::CloudAtlas.PlotSettings; 
-                        Lz=π, x_slice=0.0)
+                        Lz=π, x_slice=0.0, colorrange=(-1, 1))
     zs = range(0, Lz, settings.num_points)
     ys = range(-1, 1, settings.num_points)
     
     # Background heatmap of u velocity
     u_field = [vf(:u, x_slice, y, z) for z in zs, y in ys]
-    heatmap!(ax, zs, ys, u_field, colormap=settings.colormap)
+    heatmap!(ax, zs, ys, u_field, colormap=settings.colormap, colorrange=colorrange)
     
     # Overlay (v, w) arrows
     points = [Point2f(z, y) for z in zs for y in ys]
@@ -257,7 +255,7 @@ function plot_dns_yz_plane!(ax, dns::DNSData, settings::CloudAtlas.PlotSettings;
     
     # Background heatmap
     heatmap!(ax, reverse(zs), ys, reverse(transpose(dns.u_yz)), 
-             colormap=settings.colormap)
+             colormap=settings.colormap, colorrange=(-1, 1))
     
     # Overlay arrows
     points = [Point2f(z, y) for z in zs, y in ys] |> vec
@@ -354,7 +352,6 @@ function CloudAtlas.velocity_fields_comparison(model::CloudAtlas.ODEModel,
     vf = VelocityField(model, x; add_baseflow=add_baseflow)
     dns = DNSData(root)
     
-    # Use explicit keyword arguments to avoid positional errors
     comparison_settings = CloudAtlas.PlotSettings(
         num_points = settings.num_points,
         arrow_scale = settings.arrow_scale,
@@ -366,19 +363,6 @@ function CloudAtlas.velocity_fields_comparison(model::CloudAtlas.ODEModel,
         fig_size = (1600, 1100)  # Wider format for side-by-side
     )
 
-    # Use explicit keyword arguments to avoid positional errors
-    comparison_settings_vertical = CloudAtlas.PlotSettings(
-        num_points = settings.num_points,
-        arrow_scale = settings.arrow_scale,
-        arrow_lengthscale = settings.arrow_lengthscale,
-        arrow_tiplength = settings.arrow_tiplength,
-        arrow_tipwidth = settings.arrow_tipwidth,
-        arrow_shaftwidth = settings.arrow_shaftwidth,
-        colormap = settings.colormap,
-        fig_size = (1080, 1080)  # Vertical format for stacked layout
-    )
-    
-    
     # === XZ PLANE ===
     fig_xz = Figure(size=comparison_settings.fig_size)
     ax_xz_ode = Axis(fig_xz[1, 1],
@@ -437,8 +421,7 @@ function CloudAtlas.velocity_fields_comparison(model::CloudAtlas.ODEModel,
              limits=(-1, 1),
              label="Streamwise velocity u"
             )
-    # Force the row to match the axis height
-    rowsize!(fig_yz.layout, 1, Fixed(400))  # Adjust 600 for desired height...
+    rowsize!(fig_yz.layout, 1, Fixed(400))   # match the row to the axis height
     
     ny, nx = size(dns.u_xy)
     nz = size(dns.u_xz, 1)
@@ -460,9 +443,9 @@ function CloudAtlas.velocity_fields_comparison(model::CloudAtlas.ODEModel,
 end
 
 """
-    animate_flow(model, sol, filename; settings=PlotSettings(), Lx=2π, Lz=π)
+    animate_flow(model, sol, filename; settings=PlotSettings(), add_baseflow=false)
 
-Generates an MP4 animation of the flow evolution from an ODE solution.
+Save an MP4 animation of the solution sol returned by `integrate_flow`.
 """
 function CloudAtlas.animate_flow(model, sol, filename::String; 
                                  settings::CloudAtlas.PlotSettings=CloudAtlas.PlotSettings(), add_baseflow::Bool=false)
@@ -470,7 +453,6 @@ function CloudAtlas.animate_flow(model, sol, filename::String;
     Lx=2π/model.α
     Lz=2π/model.γ
     
-    # settings = PlotSettings()
     fig = Figure(size=settings.fig_size)
     # XZ plane: mean (u, w) averaged over y
     ax_xz = Axis(fig[1, 1],
@@ -507,17 +489,13 @@ function CloudAtlas.animate_flow(model, sol, filename::String;
         ax_yz.title = "YZ Plane - t = $(round(t, digits=2))"
 
         
-        # 1. Construct VelocityField for current state
-        #    Set add_baseflow=true to see the physical flow, or false to see just perturbations
         vf = VelocityField(model, x_state; add_baseflow=add_baseflow) 
         
-        # 2. Clear previous arrows/heatmaps
+        # clear the previous frame
         empty!(ax_xz)
         empty!(ax_xy)
         empty!(ax_yz)
         
-        # 3. Plot new frame using your utilities
-        #    Note: We pass the axes we created above
         plot_xz_plane!(ax_xz, vf, settings, Lx=2π/model.α, Lz=2π/model.γ, y_slice=:mean)
         plot_xy_plane!(ax_xy, vf, settings, Lx=2π/model.α, z_slice=0.0)
         plot_yz_plane!(ax_yz, vf, settings, Lz=2π/model.γ, x_slice=0.0)
@@ -555,7 +533,7 @@ function CloudAtlas.plot_id_series(model, sol, D_matrix; filename::Union{String,
     lines!(ax2, [limits...], [limits...], color=:black, linestyle=:dash, label="Equilibrium (I=D)")
     
     if !isnothing(filename)
-        save(filename, fig)
+        CairoMakie.save(filename, fig)
     end
     return fig
 end
@@ -582,6 +560,11 @@ function get_fluctuations_only(model::ODEModel{T}, x::Vector{T}) where T
     return x_fluct
 end
 
+"""
+    animate_tw_fluctuations(model, state, filename; t_span=(0.0, 20.0), fps=15, settings=PlotSettings())
+
+Save an MP4 animation of the x-dependent part of a traveling wave, drifting at its wave speeds.
+"""
 function CloudAtlas.animate_tw_fluctuations(model::ODEModel, state::ODEState, filename::String; 
                                             t_span::Tuple=(0.0, 20.0),
                                             fps=15,
@@ -596,16 +579,17 @@ function CloudAtlas.animate_tw_fluctuations(model::ODEModel, state::ODEState, fi
     println("Animating TW fluctuations (Streaks removed).")
     println("Wave speeds: cx = $cx, cz = $cz")
 
-    # Setup Figure
     Lx = 2π/model.α
     Lz = 2π/model.γ
-    fig = Figure(size=settings.fig_size)
 
-    # settings = PlotSettings()
+    # color scale: largest |u'| in the wave
+    vf0 = VelocityField(model, x_wave)
+    umax = maximum(abs(vf0(:u, x, y, z)) for x in range(0, Lx, 12), y in range(-1, 1, 11), z in range(0, Lz, 12))
+
     fig = Figure(size=settings.fig_size)
     # XZ plane: mean (u, w) averaged over y
     ax_xz = Axis(fig[1, 1],
-        title="Fluctations (u', w') in xz-plane",
+        title="Fluctuations (u', w') in xz-plane",
         xlabel="X", ylabel="Z", limits = (0, Lx, 0, Lz))
     
     # XY plane: (u, v) at z = 0
@@ -621,7 +605,7 @@ function CloudAtlas.animate_tw_fluctuations(model::ODEModel, state::ODEState, fi
     
     Colorbar(fig[3, 2], 
              colormap=settings.colormap,
-             limits=(-1, 1),
+             limits=(-umax, umax),
              label="Streamwise fluctuation u")
 
     # Animation Loop
@@ -640,7 +624,7 @@ function CloudAtlas.animate_tw_fluctuations(model::ODEModel, state::ODEState, fi
         
         plot_xz_plane!(ax_xz, vf, settings, Lx=Lx, Lz=Lz, y_slice=0.0)
         plot_xy_plane!(ax_xy, vf, settings, Lx=Lx, z_slice=0.0)
-        plot_yz_plane!(ax_yz, vf, settings, Lz=Lz, x_slice=0.0)
+        plot_yz_plane!(ax_yz, vf, settings, Lz=Lz, x_slice=0.0, colorrange=(-umax, umax))
     end
     
     println("Saved fluctuation animation to $filename")
@@ -679,28 +663,24 @@ function CloudAtlas.plot_coefficient_evolution(model, sol; filename::Union{Strin
     Colorbar(fig[1, 2], hm, label="log10(|coeff|)")
 
     if !isnothing(filename)
-        save(filename, fig)
+        CairoMakie.save(filename, fig)
     end
     
     return fig
 end
 
 """
-    plot_stability_spectrum(model, ξ, Re; filename=nothing)
+    plot_stability_spectrum(model, state, Re; filename=nothing)
 
-Computes and plots the eigenvalues of the linearized Jacobian.
-- ξ: The fixed point solution (includes wave speeds)
-- Re: Reynolds number
+Plot the eigenvalues of the ODE model linearized about an equilibrium or traveling wave, given as an
+ODEState, at Reynolds number Re.
 """
 function CloudAtlas.plot_stability_spectrum(model::ODEModel, state::ODEState, Re; filename::Union{String, Nothing}=nothing)
     # 1. Extract State
     x, cx, cz = extract_components(state)
     
     # 2. Get Jacobian of the DYNAMICAL system
-    # Note: model.Df gives the Jacobian of dx/dt = f(...)
-    # We use this, NOT model.Dg (which is the residual Jacobian and has wrong signs/constraints)
-    model.Df_tw === nothing && error("model has no TW dynamics")
-    J = model.Df_tw(x, cx, cz, Re)
+    J = is_tw(model) ? model.Df_tw(x, cx, cz, Re) : model.Df(x, Re)
     
     # 3. Compute Eigenvalues
     println("Computing eigenvalues for m=$(length(model.Ψ)) system...")
@@ -738,7 +718,7 @@ function CloudAtlas.plot_stability_spectrum(model::ODEModel, state::ODEState, Re
     end
 
     if !isnothing(filename)
-        save(filename, fig)
+        CairoMakie.save(filename, fig)
     end
     
     return fig
