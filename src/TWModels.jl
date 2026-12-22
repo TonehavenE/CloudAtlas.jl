@@ -1,22 +1,17 @@
-"""
-Traveling wave helpers built on top of ODEModel.
-"""
-
-const TWModel = ODEModel
+# Traveling waves: solutions x of f_tw(x, cx, cz, R) = 0 that drift with wave speeds cx, cz.
 
 """
-    TWModel(α, γ, J, K, L, H; normalize=false, tol_phase=1e-12)
+    TWModel(α, γ, J, K, L, H; normalize=false, orthogonalize=false)
 
-Convenience constructor for an ODEModel with traveling-wave fields enabled.
+Return an ODEModel with the traveling-wave fields set, same as `ODEModel(...; tw=true)`.
 """
-function TWModel(α, γ, J::Int, K::Int, L::Int, H::Vector{Symmetry}; normalize=false, tol_phase=1e-12)
-    ODEModel(α, γ, J, K, L, H; normalize=normalize, tw=true, tol_phase=tol_phase)
-end
+TWModel(α, γ, J, K, L, H; kwargs...) = ODEModel(α, γ, J, K, L, H; tw=true, kwargs...)
 
 """
     ODEState(x, cx, cz)
 
-Container for ODE states. For equilibria, cx and cz can be `nothing`.
+Coefficients x of a traveling wave and its wave speeds cx, cz. For an equilibrium, use ODEState(x),
+which sets cx and cz to nothing.
 """
 struct ODEState{T<:Real}
     x::Vector{T}
@@ -30,7 +25,7 @@ ODEState(x::Vector{T}, cx::T, cz::T) where {T<:Real} = ODEState{T}(x, cx, cz)
 """
     extract_components(state::ODEState)
 
-Return (x, cx, cz) with missing speeds as 0.0.
+Return x, cx, cz, with zero for wave speeds that are nothing.
 """
 function extract_components(state::ODEState)
     T = eltype(state.x)
@@ -42,8 +37,8 @@ end
 """
     extract_components(xi, model)
 
-Backward-compatible helper to extract (x, cx, cz) from a concatenated vector.
-Prefer ODEState for new code.
+Return x, cx, cz from the vector xi = [x; (cx); (cz)] used in traveling-wave searches, with zero for
+wave speeds that are not in xi.
 """
 function extract_components(xi::AbstractVector, model::ODEModel)
     m = length(model.Ψ)
@@ -69,7 +64,7 @@ end
 """
     state_to_xi(model, state)
 
-Pack an ODEState into a concatenated vector compatible with TW solvers.
+Return the vector xi = [x; (cx); (cz)] used in traveling-wave searches.
 """
 function state_to_xi(model::ODEModel, state::ODEState)
     x = state.x
@@ -87,7 +82,7 @@ end
 """
     xi_to_state(model, xi)
 
-Convert a concatenated vector into an ODEState using model phase flags.
+Return the ODEState for xi = [x; (cx); (cz)]. Inverse of `state_to_xi`.
 """
 function xi_to_state(model::ODEModel, xi::AbstractVector)
     x, cx, cz = extract_components(xi, model)
@@ -101,7 +96,7 @@ end
 """
     save_state(state, filename; header=true)
 
-Save an ODEState to a text file. First line is a comment with cx/cz if present.
+Save x to a text file, one coefficient per line, after a comment line with cx and cz.
 """
 function save_state(state::ODEState, filename::String; header::Bool=true)
     open(filename, "w") do io
@@ -119,8 +114,7 @@ end
 """
     residual(model, x, cx, cz, R)
 
-Compute the residual of the traveling wave equation without phase constraints.
-Returns just the m-dimensional residual vector.
+Return cx Cx x + cz Cz x - A1 x - (1/R) A2 x - N(x), which is zero for a traveling wave x.
 """
 function residual(model::ODEModel, x::AbstractVector, cx::Real, cz::Real, R::Real)
     model.Cx === nothing && error("model has no TW operators (Cx)")
@@ -131,7 +125,7 @@ end
 """
     jacobian(model, x, cx, cz, R)
 
-Compute the Jacobian of the residual with respect to x only.
+Return the derivative of `residual` with respect to x.
 """
 function jacobian(model::ODEModel, x::AbstractVector, cx::Real, cz::Real, R::Real)
     model.Cx === nothing && error("model has no TW operators (Cx)")
@@ -142,19 +136,15 @@ end
 """
     save_sigma(model, cx, cz, T, filename)
 
-Save symmetry file in Channelflow format.
+Save the drift of a traveling wave over time T as a symmetry file for Channelflow. A wave speed that
+the model does not solve for is saved as zero.
 """
-function save_sigma(::Type{ODEModel}, cx::Real, cz::Real, T::Real, filename::String)
+function save_sigma(model::ODEModel, cx::Real, cz::Real, T::Real, filename::String)
+    cx = model.keep_cx ? cx : zero(cx)
+    cz = model.keep_cz ? cz : zero(cz)
     open(filename, "w") do file
         az = cz ≈ 0 ? 0 : round(-cz * T, sigdigits=6)
         ax = cx ≈ 0 ? 0 : round(-cx * T, sigdigits=6)
         write(file, "% 1\n1 1 1 1 $(ax) $(az)\n\n")
     end
-end
-
-function save_sigma(model::ODEModel, cx::Real, cz::Real, T::Real, filename::String)
-    # If a phase is not being constrained, treat its drift speed as zero for DNS promotion.
-    cx_eff = model.keep_cx ? cx : zero(cx)
-    cz_eff = model.keep_cz ? cz : zero(cz)
-    save_sigma(ODEModel, cx_eff, cz_eff, T, filename)
 end

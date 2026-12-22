@@ -1,9 +1,11 @@
 using Random
 
+# Random initial guesses for hookstep searches, and a test for whether two solutions are the same
+
 """
     SolutionFingerprint
 
-Lightweight signature for deduplicating solutions.
+Wave speeds cx, cz, norm nm = norm(x) and shear rate of a solution, for telling solutions apart.
 """
 struct SolutionFingerprint
     cx::Float64
@@ -15,7 +17,7 @@ end
 """
     fingerprint(model, ξ; include_shear=true)
 
-Compute a SolutionFingerprint from a concatenated state vector.
+Return the SolutionFingerprint of ξ = [x; (cx); (cz)].
 """
 function fingerprint(model::ODEModel, ξ::AbstractVector; include_shear::Bool=true)
     x, cx, cz = extract_components(ξ, model)
@@ -23,12 +25,11 @@ function fingerprint(model::ODEModel, ξ::AbstractVector; include_shear::Bool=tr
     return SolutionFingerprint(Float64(cx), Float64(cz), Float64(norm(x)), Float64(sh))
 end
 
-get_fingerprint(args...; kwargs...) = fingerprint(args...; kwargs...)
-
 """
     is_distinct(new_fp, archive; tol, compare_shear=:auto)
 
-Return true if new_fp is distinct from all fingerprints in archive.
+Return true if new_fp differs from every fingerprint in archive by more than tol = (; cx, cz, nm, shear).
+With compare_shear=:auto, ignore the shear where it is NaN.
 """
 function is_distinct(
     new_fp::SolutionFingerprint,
@@ -59,7 +60,8 @@ end
 """
     random_guess(model, rng; xnorm=0.4, speed_scale=0.1)
 
-Return a random initial guess for TW solving.
+Return a random initial guess x with norm xnorm, followed by random wave speeds for a traveling-wave
+model that has them.
 """
 function random_guess(
     model::ODEModel,
@@ -78,12 +80,11 @@ function random_guess(
     return state_to_xi(model, ODEState(x, cx, cz))
 end
 
-get_random_guess(args...; kwargs...) = random_guess(args...; kwargs...)
-
 """
     shear_target_guess(model, rng; target=1.2, tol=0.05, max_tries=100)
 
-Randomly sample guesses until shear(x) is within tol of target.
+Return the first of max_tries random guesses with shear rate within tol of target, or a random guess
+if there is none.
 """
 function shear_target_guess(
     model::ODEModel,
@@ -107,7 +108,8 @@ end
 """
     shear_dominant_indices(model; top_k=nothing, frac=0.9, min_abs=0.0)
 
-Return indices of basis modes that dominate wall-shear contribution.
+Return the indices of the basis functions with the largest wall shear: the first top_k of them, or by
+default enough to make up the fraction frac of the total.
 """
 function shear_dominant_indices(
     model::ODEModel;
@@ -143,8 +145,9 @@ end
 """
     shear_band_guess(model, rng; shear_min=1.0, shear_max=3.0, rest_scale=0.1)
 
-Generate a guess by sampling dominant + remaining modes until shear is in [shear_min, shear_max],
-without rescaling to a fixed target. `shear_target` is ignored (kept for API compatibility).
+Return a guess with shear rate between shear_min and shear_max: uniform random coefficients, up to
+dominant_scale for the functions chosen by `shear_dominant_indices` and rest_scale for the others.
+If max_tries samples all miss the range, return the last one.
 """
 function shear_band_guess(
     model::ODEModel,
@@ -158,7 +161,6 @@ function shear_band_guess(
     dominant_scale::Real = 1.0,
     rest_scale::Real = 0.1,
     max_tries::Int = 200,
-    shear_target::Union{Real, Nothing} = nothing,
     speed_scale::Real = 0.1
 )
     m = length(model)
@@ -168,7 +170,6 @@ function shear_band_guess(
     rest_idx = setdiff(1:m, dom_idx)
 
     x = zeros(eltype(s), m)
-    success = false
 
     for _ in 1:max_tries
         x .= 0
@@ -181,12 +182,9 @@ function shear_band_guess(
 
         shear_val = 1 + dot(s, x)
         if shear_min <= shear_val <= shear_max
-            success = true
             break
         end
     end
-
-    # If we couldn't hit the band (e.g., no dominant modes), keep the last sample.
 
     cx = model.keep_cx ? T(randn(rng) * speed_scale) : T(0)
     cz = model.keep_cz ? T(randn(rng) * speed_scale) : T(0)
@@ -196,7 +194,8 @@ end
 """
     build_guess(model, rng; strategy=:random)
 
-Dispatch helper for guess strategies.
+Return a random initial guess from `random_guess`, `shear_target_guess` or `shear_band_guess`, for
+strategy = :random, :shear_target or :shear_band.
 """
 function build_guess(
     model::ODEModel,
@@ -214,7 +213,7 @@ function build_guess(
         return random_guess(model, rng; xnorm = xnorm, speed_scale = speed_scale)
     elseif strategy == :shear_target
         return shear_target_guess(model, rng; xnorm = xnorm, target = target, tol = tol, speed_scale = speed_scale)
-    elseif strategy == :shear_band || strategy == :shear_modes
+    elseif strategy == :shear_band
         return shear_band_guess(model, rng; shear_min = shear_min, shear_max = shear_max, speed_scale = speed_scale, kwargs...)
     else
         error("Unknown strategy: $(strategy)")

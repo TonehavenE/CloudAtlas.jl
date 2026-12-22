@@ -58,8 +58,7 @@ export hookstepsolve, hookstepsolve_tw, hookstepsolve_rpo, SearchParams, deflate
 
 include("Continuation.jl")
 
-export GeometryContinuationPoint, model_resolution, remake_model
-export continue_equilibrium_geometry, continue_alpha, continue_gamma
+export GeometryContinuationPoint, remake_model, continue_equilibrium_geometry, continue_α, continue_γ
 
 include("TWModels.jl")
 
@@ -67,8 +66,8 @@ export TWModel, ODEState, save_sigma, extract_components, state_to_xi, xi_to_sta
 
 include("Guessing.jl")
 
-export SolutionFingerprint, fingerprint, get_fingerprint, is_distinct
-export random_guess, get_random_guess, shear_target_guess, shear_dominant_indices, shear_band_guess, build_guess
+export SolutionFingerprint, fingerprint, is_distinct
+export random_guess, shear_target_guess, shear_dominant_indices, shear_band_guess, build_guess
 
 # ====================================================================================
 # VISUALIZATION API
@@ -88,14 +87,14 @@ Base.@kwdef struct PlotSettings
     arrow_tipwidth::Float64 = 14.0    # Values in pixels
     arrow_shaftwidth::Float64 = 2.0   # Value in pixels
     colormap = :RdBu
-    # colormap::Vector{Symbol} = [:navyblue, :aqua, :lime, :orange, :red4]
     fig_size::Tuple{Int,Int} = (900, 1200)
 end
 
 """
-    VelocityField
+    VelocityField(model, x; add_baseflow=false, cx=0.0, cz=0.0, t=0.0)
 
-Callable struct that evaluates velocity components.
+The velocity field with coefficients x: vf(:u, x, y, z) returns the u component at a point, and likewise
+for :v, :w. The field is shifted by (cx*t, cz*t), and add_baseflow=true adds the laminar flow u = y.
 """
 struct VelocityField{T<:Real, M}
     Ψ::Vector{BasisFunction{T}}
@@ -133,24 +132,120 @@ end
 
 # Define function stubs for the plotting commands.
 # The extension will add methods to these specific functions.
+"""
+    plot_xz_plane!(ax, vf, settings; ...)
+
+Plot (u,w) in an xz-plane. Load CairoMakie first.
+"""
 function plot_xz_plane! end
+
+"""
+    plot_xy_plane!(ax, vf, settings; ...)
+
+Plot (u,v) in an xy-plane. Load CairoMakie first.
+"""
 function plot_xy_plane! end
+
+"""
+    plot_yz_plane!(ax, vf, settings; ...)
+
+Plot (w,v) as arrows and u as color in a yz-plane. Load CairoMakie first.
+"""
 function plot_yz_plane! end
+
+"""
+    velocity_fields(model, x; ...)
+
+Plot the velocity field with coefficients x in three planes. Load CairoMakie first.
+"""
 function velocity_fields end
+
+"""
+    velocity_fields_dns(root; ...)
+
+Plot a DNS velocity field from the files root_u_xy.asc, etc., written by Channelflow. Load CairoMakie first.
+"""
 function velocity_fields_dns end
+
+"""
+    velocity_fields_comparison(model, x, root; ...)
+
+Plot a velocity field of the model next to one from DNS. Load CairoMakie first.
+"""
 function velocity_fields_comparison end
-function animate_flow end 
+
+"""
+    animate_flow(model, sol, filename; ...)
+
+Animate a solution returned by `integrate_flow`. Load CairoMakie first.
+"""
+function animate_flow end
+
+"""
+    plot_id_series(model, sol, D_matrix; filename)
+
+Plot power input and dissipation in time and against each other. Load CairoMakie first.
+"""
 function plot_id_series end
+
+"""
+    animate_tw_fluctuations(model, state, filename; ...)
+
+Animate the x-dependent part of a traveling wave. Load CairoMakie first.
+"""
 function animate_tw_fluctuations end
+
+"""
+    plot_coefficient_evolution(model, sol; filename)
+
+Plot the magnitudes of all coefficients in time. Load CairoMakie first.
+"""
 function plot_coefficient_evolution end
+
+"""
+    plot_stability_spectrum(model, state, Re; filename)
+
+Plot the eigenvalues of an equilibrium or traveling wave. Load CairoMakie first.
+"""
 function plot_stability_spectrum end
 
+
 # GLMakie extension stubs (3D visualizations)
+"""
+    animate_flow_3d(model, sol, filename; ...)
+
+Animate a solution returned by `integrate_flow` as 3d contours. Load GLMakie, NCDatasets and FastChebInterp first.
+"""
 function animate_flow_3d end
+
+"""
+    animate_flow_3d_comparison(model, sol, dns_dir, filename; ...)
+
+Same, next to DNS fields in dns_dir. Load GLMakie, NCDatasets and FastChebInterp first.
+"""
 function animate_flow_3d_comparison end
+
+"""
+    flowfield3d(model, x; ...)
+
+Plot 3d contours of u, v, w. Load GLMakie, NCDatasets and FastChebInterp first.
+"""
 function flowfield3d end
+
+"""
+    flowfield3d_comparison(model, x, dns_file; ...)
+
+Same, next to a DNS field in NetCDF format. Load GLMakie, NCDatasets and FastChebInterp first.
+"""
 function flowfield3d_comparison end
+
+"""
+    flowfield3d_u_comparison(model, x, dns_file; ...)
+
+Same, for u only. Load GLMakie, NCDatasets and FastChebInterp first.
+"""
 function flowfield3d_u_comparison end
+
 
 # EXPORTS
 export PlotSettings, VelocityField
@@ -159,8 +254,15 @@ export velocity_fields, velocity_fields_dns, velocity_fields_comparison, animate
 export animate_flow_3d, animate_flow_3d_comparison, flowfield3d, flowfield3d_comparison, flowfield3d_u_comparison
 
 # ====================================================================================
-# Diff Eqs API
+# TIME INTEGRATION
+# Implemented in ext/CloudAtlasDiffEqExt.jl.
 
+"""
+    integrate_flow(model, x0, tspan; R=400.0, saveat=0.5, kwargs...)
+
+Integrate dx/dt = f(x,R) from x0 over tspan = (t0, t1). Return the solution sol, with states sol.u at
+times sol.t. Load OrdinaryDiffEqTsit5 or DifferentialEquations first.
+"""
 function integrate_flow end
 export integrate_flow
 

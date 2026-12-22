@@ -21,7 +21,15 @@ import Base.length
 # end
 
 """
-ODEModel
+    ODEModel{T<:Real}
+
+Galerkin projection of plane Couette flow onto the basis functions Ψ. The perturbation velocity is
+u(x,t) = Σ x[n] Ψ[n], and its coefficients obey
+
+    B dx/dt = A1 x + (1/R) A2 x + N(x)
+
+or dx/dt = f(x,R), with Jacobian Df(x,R). length(model) is the dimension of x. A model built with
+tw=true also has the fields for traveling waves with wave speeds cx, cz.
 """
 struct ODEModel{T<:Real} 
     α::T                         # streamwise wavenumber α = 2pi/Lx
@@ -54,6 +62,7 @@ ODEModel(α::T, γ::T, H, ijkl, Ψ, B, A1, A2, N, Bfact, f, Df) where {T<:Real} 
     ODEModel(α, γ, H, ijkl, Ψ, B, A1, A2, N, Bfact, f, Df, wall_shear(Ψ),
              nothing, nothing, false, false, nothing, nothing, nothing, nothing)
 
+# Indices i of the basis functions with given (component, x-waveindex, z-waveindex)
 function _quadratic_output_index(Ψ::AbstractVector{<:BasisFunction})
     index = Dict{NTuple{3,Int},Vector{Int}}()
     for (i, ψ) in pairs(Ψ), component in 1:3
@@ -68,9 +77,8 @@ end
 """
     build_quadratic_operator(Ψ; tol=1e-15, show_progress=true)
 
-Assemble `N[i,j,k] = -innerproduct(Ψ[i], dotgrad(Ψ[j], Ψ[k]))` directly in
-`SparseBilinear` form. Candidate output modes are selected from the horizontal
-Fourier content of each product, so no dense `length(Ψ)^3` temporary is formed.
+Return the SparseBilinear N[i,j,k] = -<Ψi, Ψj dotgrad Ψk>. Computes inner products only for those i
+whose Fourier modes appear in Ψj dotgrad Ψk; all others are zero.
 """
 function build_quadratic_operator(
     Ψ::AbstractVector{BasisFunction{T}};
@@ -121,23 +129,30 @@ function build_quadratic_operator(
     return SparseBilinear(I, J, K, values, m)
 end
 
+"""
+    ODEModel(α, γ, J, K, L, H; normalize=false, orthogonalize=false, tw=false)
+
+Build the model with Fourier wavenumbers α = 2π/Lx, γ = 2π/Lz from all basis functions with
+|j| ≤ J, |k| ≤ K, l ≤ L that have the symmetries H. See `basisSet` for normalize and orthogonalize.
+Set tw=true for traveling waves.
+"""
 function ODEModel(α::T, γ::T, J::Int, K::Int, L::Int, H::Vector{Symmetry};
-                  normalize=false, orthogonalize=false, tw=false, tol_phase=1e-12) where T<:Real
+                  normalize=false, orthogonalize=false, tw=false) where T<:Real
     ijkl = basisIndices(J,K,L,H)    # Compute set of allowed ijkl for H-symmetric Ψijkl
     m = size(ijkl,1)                # State space dimension
     println("J,K,L,m == $J,$K,$L,$m")
     println("(2J+1)(2K+1)(2L+1) + 1 == $((2J+1)*(2K+1)*(2L+1) + 1)")
-    return ODEModel(α, γ, ijkl, H; normalize=normalize, orthogonalize=orthogonalize, tw=tw, tol_phase=tol_phase)
+    return ODEModel(α, γ, ijkl, H; normalize=normalize, orthogonalize=orthogonalize, tw=tw)
 end
 
 """
     ODEModel(α, γ, ijkl, H; normalize=false, orthogonalize=false, tw=false)
 
-Galerkin model on an arbitrary set of basis elements, one `[i j k l]` row each (e.g. a subset of
-`basisIndices(J, K, L, H)` that is not a rectangular J, K, L truncation).
+Build the model from a chosen set of basis functions, one row i,j,k,l of ijkl for each, for example
+some of the rows of basisIndices(J,K,L,H). All of them must have the symmetries H.
 """
 function ODEModel(α::T, γ::T, ijkl::Matrix{Int}, H::Vector{Symmetry};
-                  normalize=false, orthogonalize=false, tw=false, tol_phase=1e-12) where T<:Real
+                  normalize=false, orthogonalize=false, tw=false) where T<:Real
     m = size(ijkl,1)                # State space dimension
     Ψ = basisSet(α, γ, ijkl, normalize=normalize, orthogonalize=orthogonalize)  # Construct basis set
 
@@ -204,6 +219,12 @@ function ODEModel(α::T, γ::T, ijkl::Matrix{Int}, H::Vector{Symmetry};
 end
 
 length(model::ODEModel{T}) where T<:Real = length(model.Ψ)
+
+"""
+    shear(x, model)
+
+Return the wall shear rate of the total flow with coefficients x, relative to laminar flow.
+"""
 shear(x::Vector{T}, model::ODEModel{T}) where T<:Real = one(T) + dot(x, model.Ψshear)
 
 # vector of wall shear rates of each Ψ[j]
@@ -219,6 +240,11 @@ function wall_shear(Ψ::Vector{BasisFunction{T}}) where T<:Real
     return Ψshear
 end
 
+"""
+    shear_function(Ψ)
+
+Return the function shear(x) that computes the wall shear rate, relative to laminar flow.
+"""
 function shear_function(Ψ::Vector{BasisFunction{T}}) where T<:Real
     Ψshear = wall_shear(Ψ)
 
@@ -291,6 +317,11 @@ function build_dissipation_matrix(Ψ::Vector{BasisFunction{T}}) where T<:Real
 end
 build_dissipation_matrix(model::ODEModel) = build_dissipation_matrix(model.Ψ)
 
+"""
+    dissipation_function(Ψ)
+
+Return the function dissipation(x) that computes the dissipation rate, relative to laminar flow.
+"""
 function dissipation_function(Ψ::Vector{BasisFunction{T}}) where T<:Real
     D = build_dissipation_matrix(Ψ)
     # build and return function dissipation(x) = 1 + x D x
@@ -342,6 +373,11 @@ function cnab2(x₀, odemodel, R, Δt, Nsteps, nsave; verbosity=0)
     t,X
 end
 
+"""
+    is_tw(model)
+
+Return true if model was built with tw=true and so has the traveling-wave fields.
+"""
 is_tw(model::ODEModel) = model.Cx !== nothing && model.Cz !== nothing
 
 """
@@ -443,8 +479,10 @@ end
 """
     g_tw_with_ref(model, xref)
 
-Return a closure (xi, R) -> g(xi, R) that enforces ChannelFlow-style phase constraints
-using the fixed reference state xref.
+Return the function g(xi, R) whose zeros xi = [x; (cx); (cz)] are traveling waves. The first
+m = length(model) elements of g are the residual of f_tw(x, cx, cz, R) = 0. The phase conditions
+dot(Cx*xref, x-xref) = 0 and dot(Cz*xref, x-xref) = 0 follow, one for each unknown wave speed, as in
+Channelflow. xref is usually the initial guess of the search.
 """
 function g_tw_with_ref(model::ODEModel, xref::AbstractVector)
     model.Cx === nothing && error("model has no TW operators (Cx)")
@@ -459,14 +497,13 @@ function g_tw_with_ref(model::ODEModel, xref::AbstractVector)
     return function (xi::AbstractVector, R::Real)
         x, cx, cz = extract_components(xi, model)
 
-        residual = (cx*model.Cx + cz*model.Cz)*x - model.A1*x - (1/R)*model.A2*x - model.N(x)
+        gx = residual(model, x, cx, cz, R)
 
         dim = m + (model.keep_cx ? 1 : 0) + (model.keep_cz ? 1 : 0)
-        g_full = zeros(eltype(residual), dim)
-        g_full[1:m] = residual
+        g_full = zeros(eltype(gx), dim)
+        g_full[1:m] = gx
 
         idx = m
-        # Phase conditions are enforced using a fixed reference state xref equal to the initial guess for the Newton solve (ChannelFlow-style). Constraints are dot(Cx*xref, x-xref)=0 and dot(Cz*xref, x-xref)=0.
         if model.keep_cx
             idx += 1
             g_full[idx] = dot(ex, x - xref)
@@ -483,8 +520,7 @@ end
 """
     Dg_tw_with_ref(model, xref)
 
-Return a closure (xi, R) -> Dg(xi, R) that enforces ChannelFlow-style phase constraints
-using the fixed reference state xref.
+Return the function Dg(xi, R), the derivative of the g(xi, R) returned by `g_tw_with_ref`.
 """
 function Dg_tw_with_ref(model::ODEModel, xref::AbstractVector)
     model.Cx === nothing && error("model has no TW operators (Cx)")
@@ -499,7 +535,7 @@ function Dg_tw_with_ref(model::ODEModel, xref::AbstractVector)
     return function (xi::AbstractVector, R::Real)
         x, cx, cz = extract_components(xi, model)
 
-        Jx = cx*model.Cx + cz*model.Cz - model.A1 - (1/R)*model.A2 - derivative(model.N, x)
+        Jx = jacobian(model, x, cx, cz, R)
 
         m_rows = m + (model.keep_cx ? 1 : 0) + (model.keep_cz ? 1 : 0)
         m_cols = length(xi)
@@ -539,7 +575,7 @@ end
 """
     g_rpo_with_ref(model, R, σ, xref)
 
-Return `(g, Dg)` for the relative periodic orbit (RPO) shooting problem.
+Return functions g(xi), Dg(xi) whose zeros xi are relative periodic orbits at Reynolds number R.
 
 The unknown vector xi = [x0; (ax); (az); T], where ax and az are the continuous
 streamwise/spanwise phase shifts accumulated over one period (present only when
@@ -553,7 +589,7 @@ streamwise/spanwise phase shifts accumulated over one period (present only when
 τ_{ax,az} is the continuous phase shift applied via `apply_continuous_shift`.
 `xref` is fixed to the initial guess and not updated during the Newton solve.
 
-Requires `integrate_flow` from `CloudAtlasDiffEqExt` (load OrdinaryDiffEqTsit5 or DifferentialEquations first).
+Load OrdinaryDiffEqTsit5 or DifferentialEquations first, for `integrate_flow`.
 """
 function g_rpo_with_ref(model::ODEModel, R::Real, σ::Symmetry, xref::AbstractVector)
     m = length(model)
@@ -596,14 +632,15 @@ end
 
 """
     power_input(model, x)
-Calculates Power Input I = 1 + < d(u_pert)/dy >_wall.
-This is equivalent to the wall shear rate.
+
+Return the power input I = 1 + <du/dy>_wall, relative to laminar flow. Same as `shear(x, model)`.
 """
 power_input(model, x) = shear(x, model)
 
 """
     dissipation_rate(D_matrix, x)
-Calculates Total Dissipation D = 1 + || curl(u) ||^2 / Volume.
-Assumes D_matrix is the precomputed inner product of curls.
+
+Return the dissipation rate D = 1 + ||curl(u)||^2 / Volume, relative to laminar flow, given
+D_matrix = build_dissipation_matrix(model).
 """
 dissipation_rate(D_matrix::AbstractMatrix, x::Vector) = 1.0 + dot(x, D_matrix * x)

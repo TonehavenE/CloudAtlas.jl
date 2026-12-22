@@ -4,10 +4,12 @@ function printflush(string)
 end
 
 """
+    hookstepsolve(model, R, xguess, params=SearchParams(); xref=nothing)
     hookstepsolve_tw(model, R, xguess, params=SearchParams())
 
-Solve a traveling-wave residual using fixed-reference phase conditions.
-The reference xref is frozen to the initial guess (x part only) for the Newton solve.
+Search for a traveling wave of a model built with tw=true. Return xi = [x; (cx); (cz)] and success,
+where a wave speed is included only if model.keep_cx or model.keep_cz is true. The guess has the same
+form. The phase conditions refer to xref, by default the x part of the guess.
 """
 function hookstepsolve(
     model::ODEModel,
@@ -40,22 +42,23 @@ end
 hookstepsolve_tw(model::ODEModel, R::Real, xguess::AbstractVector{T}, params = SearchParams()) where {T<:Real} =
     hookstepsolve(model, R, xguess, params)
 
-# Convenience overload: zero initial phase guesses (backward-compatible call site)
+# Same, starting from zero phase shifts
 hookstepsolve_rpo(model::ODEModel, R::Real, σ::Symmetry, x0guess::AbstractVector{T}, T_guess::Real, params = SearchParams()) where {T<:Real} =
     hookstepsolve_rpo(model, R, σ, x0guess, zero(T), zero(T), T_guess, params)
 
 """
     hookstepsolve_rpo(model, R, σ, x0guess, ax_guess, az_guess, T_guess, params=SearchParams())
 
-Find a relative periodic orbit (RPO) satisfying τ_{ax,az}(σ(φ_R(x0,T))) = x0 using
-single shooting and the Hookstep Newton method.
+Search for a relative periodic orbit τ_{ax,az}(σ(φ_R(x0,T))) = x0 by single shooting, where φ_R(x0,T)
+is the solution at time T starting from x0. For a periodic orbit, let σ = Symmetry() and leave out
+ax_guess, az_guess.
 
 The unknown vector is xi = [x0; (ax); (az); T], where the continuous phase shifts ax, az
 are included only when `model.keep_cx` / `model.keep_cz` are true.
 
 Returns `(x0_sol, ax_sol, az_sol, T_sol, success)`.
 
-Requires `integrate_flow` from `CloudAtlasDiffEqExt` (load OrdinaryDiffEqTsit5 or DifferentialEquations first).
+Load OrdinaryDiffEqTsit5 or DifferentialEquations first, for `integrate_flow`.
 """
 function hookstepsolve_rpo(
     model::ODEModel,
@@ -86,6 +89,13 @@ function hookstepsolve_rpo(
     return x0_sol, ax_sol, az_sol, T_sol, success
 end
 
+"""
+    SearchParams(; ftol, xtol, δ, Nnewton, Nhook, Nmusearch, verbosity)
+
+Parameters of `hookstepsolve`: stop when norm(f(x)) < ftol or the step is smaller than xtol; initial
+trust-region radius δ; maximum numbers of Newton steps, hooksteps per Newton step, and iterations for
+the hookstep radius; and verbosity, from 0 for no output.
+"""
 Base.@kwdef struct SearchParams{T<:Real}
     ftol::T=1e-08 
     xtol::T=1e-08 
