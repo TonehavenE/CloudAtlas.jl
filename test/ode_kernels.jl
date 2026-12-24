@@ -56,7 +56,7 @@ using CloudAtlas: rhs!
         end
         direct = model.N
         reference = dense_quadratic_reference(model.Ψ)
-        @test direct(x, v) == reference(x, v)
+        @test direct(x, v) ≈ reference(x, v) rtol=1e-12
         rhs!(out, model, x, 200.0, workspace)
         jvp!(out, model, x, v, 200.0, workspace)
         @test (@inferred rhs!(out, model, x, 200.0, workspace)) === out

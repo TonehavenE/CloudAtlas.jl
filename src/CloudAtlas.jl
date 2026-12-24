@@ -1,6 +1,7 @@
 module CloudAtlas
 
 using Polynomials
+using MultiFloats: Float64x2
 using StaticArrays
 using OffsetArrays
 using LinearAlgebra

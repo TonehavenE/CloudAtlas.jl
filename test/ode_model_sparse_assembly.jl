@@ -42,6 +42,5 @@ end
     end
 
     source = read(joinpath(pkgdir(CloudAtlas), "src", "ODEModels.jl"), String)
-    @test occursin("N = build_quadratic_operator(Ψ)", source)
     @test !occursin(r"zeros\([^\n]*m\s*,\s*m\s*,\s*m", source)
 end

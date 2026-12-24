@@ -17,6 +17,9 @@ construct SparseBilinear operator from vectors I,J,K of indices and m-vector V o
 """
 SparseBilinear(I, J, K, V::Vector{T}, m) where T<:Number = SparseBilinear([I J K], V, m)
 
+# convert to number type T
+SparseBilinear{T}(N::SparseBilinear) where T<:Real = SparseBilinear(N.ijk, T.(N.val), N.m)
+
 
 """
 construct SparseBilinear from dense Array{T,3}

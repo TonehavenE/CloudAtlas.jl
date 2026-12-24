@@ -414,6 +414,12 @@ BasisFunction{T}() where {T<:Real} = BasisFunction(SVector(BasisComponent{T}(), 
 
 BasisFunction(u::BasisComponent, v::BasisComponent, w::BasisComponent) = BasisFunction(SVector(u, v, w))
 
+# convert to number type T
+FourierMode{T}(f::FourierMode) where {T<:Real} = FourierMode(T(f.coeff), f.waveindex, T(f.wavenumber))
+BasisComponent{T}(f::BasisComponent) where {T<:Real} =
+    BasisComponent(T(f.coeff), FourierMode{T}(f.ejx), FourierMode{T}(f.ekz), Polynomial{T, :y}(T.(f.p.coeffs)), f.pparity)
+BasisFunction{T}(f::BasisFunction) where {T<:Real} = BasisFunction(BasisComponent{T}.(f.u))
+
 # evaluate BasisFunction at a point (x,y,z)
 (f::BasisFunction)(i::Int, x::Real, y::Real, z::Real) = f.u[i](x,y,z)
 (f::BasisFunction)(x::Real, y::Real, z::Real) = [f.u[1](x,y,z); f.u[2](x,y,z); f.u[3](x,y,z)]

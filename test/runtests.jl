@@ -241,6 +241,7 @@ tz = Symmetry(1, 1, 1, 0//1, 1//2)
     include("ode_model_sparse_assembly.jl")
     include("nested_embedding.jl")
     include("ode_kernels.jl")
+    include("assembly_precision.jl")
     include("continuation.jl")
     include("geometry_family.jl")
 end

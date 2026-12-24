@@ -129,6 +129,11 @@ function build_quadratic_operator(
     return SparseBilinear(I, J, K, values, m)
 end
 
+# Number type for assembling the operators of an ODEModel{T}. The y integrals multiply out polynomials whose
+# coefficients alternate in sign and grow fast with L, so Float64 models are assembled in double-double.
+_assembly_type(::Type{T}) where {T<:Real} = T
+_assembly_type(::Type{Float64}) = Float64x2
+
 """
     ODEModel(α, γ, J, K, L, H; normalize=false, orthogonalize=false, tw=false)
 
@@ -154,10 +159,12 @@ some of the rows of basisIndices(J,K,L,H). All of them must have the symmetries 
 function ODEModel(α::T, γ::T, ijkl::Matrix{Int}, H::Vector{Symmetry};
                   normalize=false, orthogonalize=false, tw=false) where T<:Real
     m = size(ijkl,1)                # State space dimension
-    Ψ = basisSet(α, γ, ijkl, normalize=normalize, orthogonalize=orthogonalize)  # Construct basis set
+    TA = _assembly_type(T)
+    ΨA = basisSet(TA(α), TA(γ), ijkl, normalize=normalize, orthogonalize=orthogonalize)  # Construct basis set
+    Ψ = BasisFunction{T}.(ΨA)
 
     println("Making matrices B,A ...")
-    y = Polynomial{T, :y}([zero(T), one(T)])
+    y = Polynomial{TA, :y}([zero(TA), one(TA)])
 
     #B   = [innerproduct(Ψ[i], Ψ[j]) for i in 1:m, j in 1:m]
     #A1a = [-innerproduct(Ψ[i], y*xderivative(Ψ[j])) for i in 1:m, j in 1:m]
@@ -169,18 +176,18 @@ function ODEModel(α::T, γ::T, ijkl::Matrix{Int}, H::Vector{Symmetry};
     A2 = zeros(T,m,m)
     
     for j in 1:m
-        ydΨjdx = y*xderivative(Ψ[j])
-        vexΨj = vex(Ψ[j])
-        laplΨj = laplacian(Ψ[j])
+        ydΨjdx = y*xderivative(ΨA[j])
+        vexΨj = vex(ΨA[j])
+        laplΨj = laplacian(ΨA[j])
         for i in 1:m
-            B[i,j] = innerproduct(Ψ[i], Ψ[j])
-            A1[i,j] = -(innerproduct(Ψ[i], ydΨjdx) + innerproduct(Ψ[i], vexΨj))
-            A2[i,j] = innerproduct(Ψ[i], laplΨj)
+            B[i,j] = innerproduct(ΨA[i], ΨA[j])
+            A1[i,j] = -(innerproduct(ΨA[i], ydΨjdx) + innerproduct(ΨA[i], vexΨj))
+            A2[i,j] = innerproduct(ΨA[i], laplΨj)
         end
     end
 
     println("Making quadratic operator N...")
-    N = build_quadratic_operator(Ψ)
+    N = SparseBilinear{T}(build_quadratic_operator(ΨA))
 
     # precompute LU decomp of Bf to speed repeated calls to Bf x = b solves
     Bfact = lu(B)
@@ -193,8 +200,8 @@ function ODEModel(α::T, γ::T, ijkl::Matrix{Int}, H::Vector{Symmetry};
     tw || return model
 
     println("Making matrices Cx,Cz...")
-    Cx = [innerproduct(Ψ[i], xderivative(Ψ[j])) for i in 1:m, j in 1:m]
-    Cz = [innerproduct(Ψ[i], zderivative(Ψ[j])) for i in 1:m, j in 1:m]
+    Cx = T[innerproduct(ΨA[i], xderivative(ΨA[j])) for i in 1:m, j in 1:m]
+    Cz = T[innerproduct(ΨA[i], zderivative(ΨA[j])) for i in 1:m, j in 1:m]
 
     keep_cx = !all(iszero, Cx)
     keep_cz = !all(iszero, Cz)
